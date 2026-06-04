@@ -1,0 +1,441 @@
+"""CRUD helpers for all Slipstream entities.
+
+All functions accept a sqlite3.Connection as the first argument.
+Callers are responsible for obtaining a connection via db.init.get_connection()
+and committing/closing when done.
+"""
+import json
+import sqlite3
+from datetime import datetime, timedelta
+from typing import Optional
+
+from db.models import (
+    Habit, HabitCompletion, HabitStack, PrintLog, Recurring, ShoppingItem, Task,
+)
+
+
+# ── Datetime helpers ──────────────────────────────────────────────────────────
+
+def _dt(value: Optional[str]) -> Optional[datetime]:
+    return datetime.fromisoformat(value) if value else None
+
+
+def _ts(dt: Optional[datetime]) -> Optional[str]:
+    return dt.isoformat() if dt else None
+
+
+# ── Task ──────────────────────────────────────────────────────────────────────
+
+def _row_to_task(row: sqlite3.Row) -> Task:
+    return Task(
+        id=row["id"],
+        title=row["title"],
+        description=row["description"],
+        status=row["status"],
+        print_type=row["print_type"],
+        parent_id=row["parent_id"],
+        source=row["source"],
+        created_at=_dt(row["created_at"]),
+        due_date=_dt(row["due_date"]),
+        last_printed=_dt(row["last_printed"]),
+        carryover_count=row["carryover_count"],
+        constraints=json.loads(row["constraints"]) if row["constraints"] else None,
+        priority_score=row["priority_score"],
+    )
+
+
+def create_task(conn: sqlite3.Connection, task: Task) -> Task:
+    if task.created_at is None:
+        task.created_at = datetime.now()
+    conn.execute(
+        """INSERT INTO tasks
+           (id, title, description, status, print_type, parent_id, source,
+            created_at, due_date, last_printed, carryover_count, constraints, priority_score)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (task.id, task.title, task.description, task.status, task.print_type,
+         task.parent_id, task.source, _ts(task.created_at), _ts(task.due_date),
+         _ts(task.last_printed), task.carryover_count,
+         json.dumps(task.constraints) if task.constraints else None,
+         task.priority_score),
+    )
+    return task
+
+
+def get_task(conn: sqlite3.Connection, task_id: str) -> Optional[Task]:
+    row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    return _row_to_task(row) if row else None
+
+
+def list_tasks_by_status(conn: sqlite3.Connection, status: str) -> list[Task]:
+    rows = conn.execute(
+        "SELECT * FROM tasks WHERE status = ? ORDER BY priority_score DESC NULLS LAST, created_at ASC",
+        (status,),
+    ).fetchall()
+    return [_row_to_task(r) for r in rows]
+
+
+def update_task_status(
+    conn: sqlite3.Connection,
+    task_id: str,
+    status: str,
+    *,
+    print_type: Optional[str] = None,
+    increment_carryover: bool = False,
+) -> None:
+    if print_type is not None:
+        conn.execute(
+            "UPDATE tasks SET status = ?, print_type = ? WHERE id = ?",
+            (status, print_type, task_id),
+        )
+    elif increment_carryover:
+        conn.execute(
+            "UPDATE tasks SET status = ?, carryover_count = carryover_count + 1 WHERE id = ?",
+            (status, task_id),
+        )
+    else:
+        conn.execute("UPDATE tasks SET status = ? WHERE id = ?", (status, task_id))
+
+
+def mark_task_printed(conn: sqlite3.Connection, task_id: str, print_type: str) -> None:
+    conn.execute(
+        "UPDATE tasks SET status = 'printed', print_type = ?, last_printed = ? WHERE id = ?",
+        (print_type, _ts(datetime.now()), task_id),
+    )
+
+
+def update_task_priority(conn: sqlite3.Connection, task_id: str, score: float) -> None:
+    conn.execute("UPDATE tasks SET priority_score = ? WHERE id = ?", (score, task_id))
+
+
+def get_stale_tasks(conn: sqlite3.Connection, days: int = 14) -> list[Task]:
+    threshold = _ts(datetime.now() - timedelta(days=days))
+    rows = conn.execute(
+        """SELECT * FROM tasks
+           WHERE status IN ('inbox','backlog')
+             AND (last_printed IS NULL)
+             AND created_at < ?
+           ORDER BY created_at ASC""",
+        (threshold,),
+    ).fetchall()
+    return [_row_to_task(r) for r in rows]
+
+
+def get_tasks_for_morning(conn: sqlite3.Connection, limit: int = 6) -> list[Task]:
+    rows = conn.execute(
+        """SELECT * FROM tasks
+           WHERE status = 'backlog'
+           ORDER BY priority_score DESC NULLS LAST, due_date ASC NULLS LAST
+           LIMIT ?""",
+        (limit,),
+    ).fetchall()
+    return [_row_to_task(r) for r in rows]
+
+
+def delete_task(conn: sqlite3.Connection, task_id: str) -> None:
+    conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+
+
+# ── Habit ─────────────────────────────────────────────────────────────────────
+
+def _row_to_habit(row: sqlite3.Row) -> Habit:
+    return Habit(
+        id=row["id"],
+        name=row["name"],
+        prints_as=row["prints_as"],
+        quota=row["quota"],
+        window=row["window"],
+        preferred_days=json.loads(row["preferred_days"]),
+        rest_days=json.loads(row["rest_days"]),
+        nudge_threshold=row["nudge_threshold"],
+        show_progress=bool(row["show_progress"]),
+        notes=row["notes"],
+        active=bool(row["active"]),
+    )
+
+
+def create_habit(conn: sqlite3.Connection, habit: Habit) -> Habit:
+    conn.execute(
+        """INSERT INTO habits
+           (id, name, prints_as, quota, window, preferred_days, rest_days,
+            nudge_threshold, show_progress, notes, active)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (habit.id, habit.name, habit.prints_as, habit.quota, habit.window,
+         json.dumps(habit.preferred_days), json.dumps(habit.rest_days),
+         habit.nudge_threshold, int(habit.show_progress), habit.notes, int(habit.active)),
+    )
+    return habit
+
+
+def get_habit(conn: sqlite3.Connection, habit_id: str) -> Optional[Habit]:
+    row = conn.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
+    return _row_to_habit(row) if row else None
+
+
+def get_habit_by_name(conn: sqlite3.Connection, name: str) -> Optional[Habit]:
+    row = conn.execute(
+        "SELECT * FROM habits WHERE lower(name) = lower(?)", (name,)
+    ).fetchone()
+    return _row_to_habit(row) if row else None
+
+
+def list_active_habits(conn: sqlite3.Connection) -> list[Habit]:
+    rows = conn.execute("SELECT * FROM habits WHERE active = 1").fetchall()
+    return [_row_to_habit(r) for r in rows]
+
+
+def update_habit(conn: sqlite3.Connection, habit: Habit) -> None:
+    conn.execute(
+        """UPDATE habits SET name=?, prints_as=?, quota=?, window=?,
+           preferred_days=?, rest_days=?, nudge_threshold=?, show_progress=?,
+           notes=?, active=? WHERE id=?""",
+        (habit.name, habit.prints_as, habit.quota, habit.window,
+         json.dumps(habit.preferred_days), json.dumps(habit.rest_days),
+         habit.nudge_threshold, int(habit.show_progress), habit.notes,
+         int(habit.active), habit.id),
+    )
+
+
+def deactivate_habit(conn: sqlite3.Connection, habit_id: str) -> None:
+    conn.execute("UPDATE habits SET active = 0 WHERE id = ?", (habit_id,))
+
+
+# ── HabitCompletion ───────────────────────────────────────────────────────────
+
+def _row_to_completion(row: sqlite3.Row) -> HabitCompletion:
+    return HabitCompletion(
+        id=row["id"],
+        habit_id=row["habit_id"],
+        completed_at=_dt(row["completed_at"]),  # type: ignore[arg-type]
+        window_start=_dt(row["window_start"]),  # type: ignore[arg-type]
+    )
+
+
+def log_completion(
+    conn: sqlite3.Connection,
+    habit_id: str,
+    completed_at: Optional[datetime] = None,
+    window_start: Optional[datetime] = None,
+) -> HabitCompletion:
+    now = datetime.now()
+    entry = HabitCompletion(
+        habit_id=habit_id,
+        completed_at=completed_at or now,
+        window_start=window_start or now,
+    )
+    conn.execute(
+        "INSERT INTO habit_completions (id, habit_id, completed_at, window_start) VALUES (?,?,?,?)",
+        (entry.id, entry.habit_id, _ts(entry.completed_at), _ts(entry.window_start)),
+    )
+    return entry
+
+
+def count_completions_in_window(
+    conn: sqlite3.Connection, habit_id: str, window_start: datetime
+) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) FROM habit_completions WHERE habit_id = ? AND window_start = ?",
+        (habit_id, _ts(window_start)),
+    ).fetchone()
+    return row[0]
+
+
+def list_completions_in_window(
+    conn: sqlite3.Connection, habit_id: str, window_start: datetime
+) -> list[HabitCompletion]:
+    rows = conn.execute(
+        "SELECT * FROM habit_completions WHERE habit_id = ? AND window_start = ? ORDER BY completed_at",
+        (habit_id, _ts(window_start)),
+    ).fetchall()
+    return [_row_to_completion(r) for r in rows]
+
+
+# ── HabitStack ────────────────────────────────────────────────────────────────
+
+def _row_to_stack(row: sqlite3.Row) -> HabitStack:
+    return HabitStack(
+        id=row["id"],
+        anchor_type=row["anchor_type"],
+        anchor_id=row["anchor_id"],
+        steps=json.loads(row["steps"]),
+        active=bool(row["active"]),
+    )
+
+
+def create_stack(conn: sqlite3.Connection, stack: HabitStack) -> HabitStack:
+    conn.execute(
+        "INSERT INTO habit_stacks (id, anchor_type, anchor_id, steps, active) VALUES (?,?,?,?,?)",
+        (stack.id, stack.anchor_type, stack.anchor_id, json.dumps(stack.steps), int(stack.active)),
+    )
+    return stack
+
+
+def get_stack(conn: sqlite3.Connection, stack_id: str) -> Optional[HabitStack]:
+    row = conn.execute("SELECT * FROM habit_stacks WHERE id = ?", (stack_id,)).fetchone()
+    return _row_to_stack(row) if row else None
+
+
+def list_active_stacks(conn: sqlite3.Connection) -> list[HabitStack]:
+    rows = conn.execute("SELECT * FROM habit_stacks WHERE active = 1").fetchall()
+    return [_row_to_stack(r) for r in rows]
+
+
+def update_stack(conn: sqlite3.Connection, stack: HabitStack) -> None:
+    conn.execute(
+        "UPDATE habit_stacks SET anchor_type=?, anchor_id=?, steps=?, active=? WHERE id=?",
+        (stack.anchor_type, stack.anchor_id, json.dumps(stack.steps), int(stack.active), stack.id),
+    )
+
+
+def deactivate_stack(conn: sqlite3.Connection, stack_id: str) -> None:
+    conn.execute("UPDATE habit_stacks SET active = 0 WHERE id = ?", (stack_id,))
+
+
+# ── Recurring ─────────────────────────────────────────────────────────────────
+
+def _row_to_recurring(row: sqlite3.Row) -> Recurring:
+    return Recurring(
+        id=row["id"],
+        name=row["name"],
+        prints_as=row["prints_as"],
+        due_date=_dt(row["due_date"]),  # type: ignore[arg-type]
+        recurrence=row["recurrence"],
+        advance_days=row["advance_days"],
+        priority=row["priority"],
+        constraints=json.loads(row["constraints"]) if row["constraints"] else None,
+        last_completed=_dt(row["last_completed"]),
+        active=bool(row["active"]),
+    )
+
+
+def create_recurring(conn: sqlite3.Connection, item: Recurring) -> Recurring:
+    conn.execute(
+        """INSERT INTO recurring
+           (id, name, prints_as, due_date, recurrence, advance_days, priority,
+            constraints, last_completed, active)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (item.id, item.name, item.prints_as, _ts(item.due_date), item.recurrence,
+         item.advance_days, item.priority,
+         json.dumps(item.constraints) if item.constraints else None,
+         _ts(item.last_completed), int(item.active)),
+    )
+    return item
+
+
+def get_recurring(conn: sqlite3.Connection, item_id: str) -> Optional[Recurring]:
+    row = conn.execute("SELECT * FROM recurring WHERE id = ?", (item_id,)).fetchone()
+    return _row_to_recurring(row) if row else None
+
+
+def list_due_soon(conn: sqlite3.Connection, days_ahead: int = 14) -> list[Recurring]:
+    cutoff = _ts(datetime.now() + timedelta(days=days_ahead))
+    rows = conn.execute(
+        """SELECT * FROM recurring
+           WHERE active = 1
+             AND due_date <= ?
+           ORDER BY due_date ASC""",
+        (cutoff,),
+    ).fetchall()
+    return [_row_to_recurring(r) for r in rows]
+
+
+def mark_recurring_completed(
+    conn: sqlite3.Connection, item_id: str, next_due: datetime
+) -> None:
+    conn.execute(
+        "UPDATE recurring SET last_completed = ?, due_date = ? WHERE id = ?",
+        (_ts(datetime.now()), _ts(next_due), item_id),
+    )
+
+
+def list_active_recurring(conn: sqlite3.Connection) -> list[Recurring]:
+    rows = conn.execute("SELECT * FROM recurring WHERE active = 1").fetchall()
+    return [_row_to_recurring(r) for r in rows]
+
+
+# ── PrintLog ──────────────────────────────────────────────────────────────────
+
+def _row_to_print_log(row: sqlite3.Row) -> PrintLog:
+    return PrintLog(
+        id=row["id"],
+        task_id=row["task_id"],
+        printed_at=_dt(row["printed_at"]),  # type: ignore[arg-type]
+        slip_text=row["slip_text"],
+        print_type=row["print_type"],
+        outcome=row["outcome"],
+    )
+
+
+def log_print(conn: sqlite3.Connection, entry: PrintLog) -> PrintLog:
+    if entry.printed_at is None:
+        entry.printed_at = datetime.now()
+    conn.execute(
+        "INSERT INTO print_log (id, task_id, printed_at, slip_text, print_type, outcome) VALUES (?,?,?,?,?,?)",
+        (entry.id, entry.task_id, _ts(entry.printed_at), entry.slip_text,
+         entry.print_type, entry.outcome),
+    )
+    return entry
+
+
+def get_todays_prints(conn: sqlite3.Connection) -> list[PrintLog]:
+    today = datetime.now().date().isoformat()
+    rows = conn.execute(
+        "SELECT * FROM print_log WHERE date(printed_at) = ? ORDER BY printed_at",
+        (today,),
+    ).fetchall()
+    return [_row_to_print_log(r) for r in rows]
+
+
+def update_print_outcome(
+    conn: sqlite3.Connection, log_id: str, outcome: str
+) -> None:
+    conn.execute(
+        "UPDATE print_log SET outcome = ? WHERE id = ?", (outcome, log_id)
+    )
+
+
+def get_print_log_by_task(
+    conn: sqlite3.Connection, task_id: str
+) -> Optional[PrintLog]:
+    row = conn.execute(
+        "SELECT * FROM print_log WHERE task_id = ? ORDER BY printed_at DESC LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    return _row_to_print_log(row) if row else None
+
+
+# ── ShoppingItem ──────────────────────────────────────────────────────────────
+
+def _row_to_shopping(row: sqlite3.Row) -> ShoppingItem:
+    return ShoppingItem(
+        id=row["id"],
+        title=row["title"],
+        added_at=_dt(row["added_at"]),
+        purchased_at=_dt(row["purchased_at"]),
+    )
+
+
+def add_shopping_item(conn: sqlite3.Connection, title: str) -> ShoppingItem:
+    item = ShoppingItem(title=title, added_at=datetime.now())
+    conn.execute(
+        "INSERT INTO shopping_items (id, title, added_at) VALUES (?,?,?)",
+        (item.id, item.title, _ts(item.added_at)),
+    )
+    return item
+
+
+def list_unpurchased(conn: sqlite3.Connection) -> list[ShoppingItem]:
+    rows = conn.execute(
+        "SELECT * FROM shopping_items WHERE purchased_at IS NULL ORDER BY added_at",
+    ).fetchall()
+    return [_row_to_shopping(r) for r in rows]
+
+
+def mark_purchased(conn: sqlite3.Connection, item_id: str) -> None:
+    conn.execute(
+        "UPDATE shopping_items SET purchased_at = ? WHERE id = ?",
+        (_ts(datetime.now()), item_id),
+    )
+
+
+def delete_shopping_item(conn: sqlite3.Connection, item_id: str) -> None:
+    conn.execute("DELETE FROM shopping_items WHERE id = ?", (item_id,))

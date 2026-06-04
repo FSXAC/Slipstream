@@ -1,0 +1,86 @@
+# habits.yaml
+# Slipstream — Habit & Commitment Tasks
+#
+# These are quota-based recurring commitments tracked within a time window.
+# The agent checks weekly/monthly progress each morning and prints accordingly.
+#
+# quota:        target number of completions within the window
+# window:       week | month
+# preferred_days: optional — agent biases printing toward these days
+# nudge_if_behind: send a telegram nudge if pace is falling short
+# rest_days:    agent won't print on these days unless behind on quota
+# prints_as:    text on the thermal slip
+# show_progress: show quota progress on the slip (e.g. "2 of 4 done")
+
+habits:
+
+  # ── Fitness ─────────────────────────────────────────────────────────────────
+
+  - name: Gym session
+    prints_as: "🏋️  GYM SESSION"
+    quota: 4
+    window: week
+    preferred_days: [monday, tuesday, thursday, saturday]
+    rest_days: [sunday]
+    nudge_if_behind: true
+    nudge_threshold: 0.5      # nudge if completion rate drops below 50% of pace
+    show_progress: true
+    notes: "Counts any session 30min+. Log completion via telegram."
+
+  - name: Run
+    prints_as: "🏃 RUN"
+    quota: 3
+    window: week
+    preferred_days: [tuesday, thursday, saturday]
+    rest_days: []
+    nudge_if_behind: true
+    nudge_threshold: 0.5
+    show_progress: true
+    notes: "Any distance counts. Even a short one."
+
+  # ── Creative & Hobbies ───────────────────────────────────────────────────────
+
+  - name: Shoot analog film
+    prints_as: "📷 SHOOT A ROLL"
+    quota: 1
+    window: month
+    preferred_days: [saturday, sunday]
+    rest_days: []
+    nudge_if_behind: true
+    nudge_threshold: 0.3      # nudge late in month if still at 0
+    show_progress: false
+    notes: "At least one dedicated shoot session. Even just walking around."
+
+  - name: Work on side project
+    prints_as: "💻 SIDE PROJECT SESSION"
+    quota: 3
+    window: week
+    preferred_days: [monday, wednesday, friday, saturday]
+    rest_days: [sunday]
+    nudge_if_behind: false    # low pressure — just show up when it prints
+    show_progress: true
+    notes: "Any slipstream, emulsion, board game bot, or creative coding session."
+
+  # ── Wellbeing ────────────────────────────────────────────────────────────────
+
+  - name: Outdoor activity
+    prints_as: "🌿 GET OUTSIDE"
+    quota: 2
+    window: week
+    preferred_days: [saturday, sunday]
+    rest_days: []
+    nudge_if_behind: false
+    show_progress: false
+    notes: "Bike ride, walk, hike, paddleboarding — anything outside counts."
+
+  # ── Home ─────────────────────────────────────────────────────────────────────
+
+  - name: Tidy living space
+    prints_as: "🧹 10-MIN TIDY"
+    quota: 3
+    window: week
+    preferred_days: [monday, wednesday, friday]
+    rest_days: [saturday, sunday]
+    nudge_if_behind: false
+    show_progress: false
+    notes: "Just 10 minutes. One area. Don't overthink it."

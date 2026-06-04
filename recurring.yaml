@@ -1,0 +1,74 @@
+# recurring.yaml
+# Slipstream — Scheduled Maintenance Tasks
+#
+# These are calendar-driven tasks with predictable due dates and real consequences
+# if missed. The agent surfaces these automatically as the due date approaches.
+#
+# advance_days: how many days before due_date the task starts appearing in the
+#               morning print queue
+# priority: high = prints regardless of how full today's queue is
+
+recurring:
+
+  # ── Financial ──────────────────────────────────────────────────────────────
+
+  - name: Pay property tax
+    prints_as: "💳 PAY PROPERTY TAX"
+    due_date: "2026-07-02"
+    recurrence: annual
+    advance_days: 14
+    priority: high
+    notes: "Check BC Assessment portal for amount. High penalty if late."
+
+  - name: Pay Mastercard
+    prints_as: "💳 PAY MASTERCARD"
+    due_date: "2026-07-13"         # adjust to your actual statement date
+    recurrence: monthly
+    advance_days: 5
+    priority: high
+    notes: "Check balance before paying. Minimum vs full balance."
+
+  - name: Pay CIBC Mastercard
+    prints_as: "💳 PAY CIBC MASTERCARD"
+    due_date: "2026-07-13"         # adjust to your actual statement date
+    recurrence: monthly
+    advance_days: 5
+    priority: high
+
+  - name: Renew car insurance
+    prints_as: "📋 RENEW CAR INSURANCE"
+    due_date: "2026-07-01"         # adjust to your actual renewal date
+    recurrence: annual
+    advance_days: 30
+    priority: high
+    notes: "Call Mike from Edmond Motors. Compare quotes before renewing."
+
+  # ── Home Maintenance ────────────────────────────────────────────────────────
+
+  - name: Check and replace air filter
+    prints_as: "💨 REPLACE AIR FILTER"
+    due_date: "2026-07-01"
+    recurrence: quarterly
+    advance_days: 7
+    priority: medium
+    notes: "Check filter first — replace only if dirty. Note filter size."
+
+  - name: Clean laundry lint filter
+    prints_as: "🗑️ CLEAN LINT FILTER"
+    due_date: "2026-09-24"
+    recurrence: monthly
+    advance_days: 3
+    priority: low
+
+  # ── Health ──────────────────────────────────────────────────────────────────
+
+  - name: Check Hep B antibodies
+    prints_as: "🏥 CHECK HEP B ANTIBODIES"
+    due_date: "2026-07-01"         # no date set — adjust once you know
+    recurrence: once
+    advance_days: 7
+    priority: medium
+    notes: "Call immunologist to book bloodwork. Business hours only."
+    constraint:
+      type: business_hours
+      note: "Call Mon–Fri 9am–5pm"
