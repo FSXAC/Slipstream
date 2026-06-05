@@ -1,12 +1,15 @@
 """Free-text message handler — task and shopping item capture."""
+import asyncio
+
 from loguru import logger
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from agents.triage import score_energy
 from bot.security import authorized
 from db.init import get_connection
 from db.models import Task
-from db.queries import add_shopping_item, create_task
+from db.queries import add_shopping_item, create_task, update_task_energy, update_task_status
 
 SHOPPING_PREFIX = "shopping:"
 
@@ -25,7 +28,8 @@ async def _add_task(update: Update, text: str) -> None:
     if not text:
         return
 
-    task = Task(title=text, source="telegram", status="backlog")
+    # Save as inbox first so capture is never blocked by triage
+    task = Task(title=text, source="telegram", status="inbox")
     conn = get_connection()
     try:
         with conn:
@@ -33,8 +37,23 @@ async def _add_task(update: Update, text: str) -> None:
     finally:
         conn.close()
 
-    logger.info(f"Task captured: {task.id} — {task.title!r}")
-    await update.message.reply_text(f"Got it — added to backlog: *{task.title}*", parse_mode="Markdown")
+    # Triage inline — run sync API call off the event loop, falls back to (3, None)
+    energy, minutes = await asyncio.to_thread(score_energy, text)
+
+    conn = get_connection()
+    try:
+        with conn:
+            update_task_energy(conn, task.id, energy, minutes)
+            update_task_status(conn, task.id, "backlog")
+    finally:
+        conn.close()
+
+    mins_str = f" · ~{minutes}m" if minutes is not None else ""
+    logger.info(f"Task captured: {task.id} — {task.title!r} (energy={energy}{mins_str})")
+    await update.message.reply_text(
+        f"Got it: *{task.title}*\n⚡ energy {energy}{mins_str}",
+        parse_mode="Markdown",
+    )
 
 
 async def _add_shopping(update: Update, text: str) -> None:
