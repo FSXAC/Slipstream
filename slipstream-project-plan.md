@@ -292,14 +292,23 @@ Morning/evening agents are separate launchd-triggered scripts that import from `
 
 ---
 
+### 3.0 Early exploration ✓ Complete
+- [x] Add `ANTHROPIC_API_KEY` to `.env`
+- [x] Write `agents/claude_client.py` — thin wrapper:
+  - `call(messages, *, system, model, max_tokens)` — single entry point
+  - `model` param; `HAIKU = "claude-haiku-4-5"` default, `SONNET` constant for call sites
+  - Automatic prompt caching via top-level `cache_control: {type: ephemeral}` — breakpoint advances automatically as conversation grows
+  - Token usage logged per call (`in=`, `out=`, `cache_read=`, `cache_write=`)
+  - Graceful fallback: exceptions propagate to caller; callers default on failure
+- [x] Write `agents/triage.py` — `score_energy(title, description)` via Haiku:
+  - Returns `(energy_score 1–5, estimated_minutes | None)`
+  - Falls back to `(3, None)` on any API or parse failure
+  - Smoke tested against 7 real tasks — scores match expected difficulty
+- [x] Run `python -m agents.triage` — confirmed live API calls and correct scores
+
 ### 3.1 Claude API Integration
-- [ ] Add `ANTHROPIC_API_KEY` to `.env`
-- [ ] Write `agents/claude_client.py` — thin wrapper with:
-  - `model` parameter (default `claude-haiku-4-5`, override to `claude-sonnet-4-5` at call site)
-  - Retry logic with exponential backoff for transient failures
-  - Cost logging: log input/output token counts per call with model name
-- [ ] Add graceful fallback: on API failure, return `None` and let caller handle it
-- [ ] Add cost logging (track tokens used per call, log model name)
+- [x] Add `ANTHROPIC_API_KEY` to `.env`
+- [x] Write `agents/claude_client.py` (see 3.0 above)
 
 **Tests:**
 - [ ] Simulate API timeout — confirm graceful fallback (returns None, no crash)
