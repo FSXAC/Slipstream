@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %} — {{ action }} {{ table }}{% endblock %}
+{% block content %}
+<div style="margin-bottom:16px;">
+  <a href="{{ url_for('table_view', table=table) }}" style="color:#94a3b8;font-size:12px;">← {{ table }}</a>
+</div>
+<h1>{{ 'Add row to' if action == 'add' else 'Edit row in' }} <em style="font-style:normal;color:#60a5fa;">{{ table }}</em></h1>
+
+<form method="post" style="max-width:640px;">
+  {% for col in columns %}
+  {% set is_id = col.name == 'id' %}
+  {% set is_edit_id = is_id and action == 'edit' %}
+
+  {% if action == 'add' %}
+    {% set cur_val = default_id if is_id else (col.dflt_value if col.dflt_value is not none else '') %}
+  {% else %}
+    {% set cur_val = row[col.name] if row[col.name] is not none else '' %}
+  {% endif %}
+
+  <div style="margin-bottom:14px;">
+    <label>
+      {{ col.name }}
+      <span style="color:#374151;">
+        {{ col.type or 'TEXT' }}
+        {% if col.notnull %}· NOT NULL{% endif %}
+        {% if col.dflt_value is not none %}· default: {{ col.dflt_value }}{% endif %}
+        {% if is_edit_id %}· read-only{% endif %}
+      </span>
+    </label>
+    {% if col.type == 'INTEGER' or col.type == 'REAL' %}
+      <input type="number" name="{{ col.name }}"
+             value="{{ cur_val }}"
+             {% if col.type == 'REAL' %}step="any"{% endif %}
+             {% if is_edit_id %}readonly{% endif %}
+             {% if col.notnull and col.dflt_value is none and not is_id %}required{% endif %}>
+    {% else %}
+      <input type="text" name="{{ col.name }}"
+             value="{{ cur_val }}"
+             {% if is_edit_id %}readonly{% endif %}
+             {% if col.notnull and col.dflt_value is none and not is_id %}required{% endif %}>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <div style="margin-top:20px;display:flex;gap:8px;">
+    <button type="submit" class="btn btn-primary">{{ 'Add Row' if action == 'add' else 'Save Changes' }}</button>
+    <a href="{{ url_for('table_view', table=table) }}" class="btn btn-secondary">Cancel</a>
+  </div>
+</form>
+{% endblock %}

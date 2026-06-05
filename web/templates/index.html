@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %} — overview{% endblock %}
+{% block content %}
+<h1>Database Overview</h1>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:32px;">
+  {% for t, count in tables.items() %}
+  <a href="{{ url_for('table_view', table=t) }}"
+     style="display:block;background:#1e1e1e;border:1px solid #2d2d2d;border-radius:6px;padding:16px;text-decoration:none;">
+    <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">{{ t }}</div>
+    <div style="color:#60a5fa;font-size:2em;font-weight:700;line-height:1;">{{ count }}</div>
+    <div style="color:#4b5563;font-size:11px;margin-top:4px;">rows</div>
+  </a>
+  {% endfor %}
+</div>
+
+<div class="danger-zone">
+  <h2>Danger Zone</h2>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <form method="post" action="{{ url_for('clear_db') }}">
+      <button class="btn btn-warning"
+              onclick="return confirm('Truncate all rows from every table?\nSchema and schema_version are preserved.\nThis cannot be undone.')">
+        Clear — truncate all tables
+      </button>
+    </form>
+    <form method="post" action="{{ url_for('reset_db') }}">
+      <button class="btn btn-danger"
+              onclick="return confirm('Drop the entire database file and re-initialize?\nAll data will be permanently lost.')">
+        Reset — drop &amp; re-init DB
+      </button>
+    </form>
+  </div>
+  <p style="color:#4b5563;font-size:11px;margin-top:10px;">
+    Clear keeps the schema intact. Reset deletes <code>slipstream.db</code> (+ WAL/SHM) and runs <code>db/init.py</code>.
+  </p>
+</div>
+{% endblock %}

@@ -68,6 +68,20 @@ No AI, no Telegram. Just the core loop.
 - [x] Verify schema migrations run cleanly on fresh DB
 - [x] Verify schema migrations are idempotent (safe to re-run)
 
+### 1.3A Web Debug UI ✓ Complete
+A minimal Flask app (`web/app.py`) for browsing and editing the SQLite database during development.
+Run with: `source .venv/bin/activate && python web/app.py` — serves at `http://127.0.0.1:5001`.
+
+- [x] `web/app.py` — Flask app, generic table introspection via `PRAGMA table_info`
+- [x] `web/templates/base.html` — nav with all table links, flash messages
+- [x] `web/templates/index.html` — table overview cards with row counts + danger zone
+- [x] `web/templates/table.html` — paginated row list with Edit / Delete per row
+- [x] `web/templates/form.html` — generic Add / Edit form, pre-fills current values
+- [x] **Clear** — `DELETE FROM` all data tables (`PRAGMA foreign_keys=OFF`); schema and `schema_version` preserved
+- [x] **Reset** — deletes `slipstream.db` + WAL/SHM files, then calls `db.init.init_db()`; both actions require browser confirmation
+- [x] Table/column names whitelisted against `ALLOWED_TABLES` / `PRAGMA table_info`; all values parameterized
+- [x] `flask>=3.0` added to `requirements.txt` and installed into `.venv`
+
 ### 1.4 Slip Formatter
 - [ ] Write `agents/formatter.py` — renders a task/habit/chain as thermal slip text
 - [ ] Implement all slip variants:
