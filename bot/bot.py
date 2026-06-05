@@ -1,0 +1,55 @@
+"""Slipstream Telegram bot — main entrypoint.
+
+Run with:  python -m bot.bot
+Or via launchd daemon once the plist is installed.
+"""
+import os
+import sys
+
+from dotenv import load_dotenv
+from loguru import logger
+from telegram import Update
+from telegram.ext import Application, CommandHandler, MessageHandler, filters
+
+from bot.handlers import capture, commands
+from bot.security import ALLOWED_IDS
+from db.init import init_db
+
+load_dotenv()
+
+
+def _check_env() -> str:
+    token = os.getenv("TELEGRAM_TOKEN", "").strip()
+    if not token:
+        logger.error("TELEGRAM_TOKEN is not set. Add it to .env and restart.")
+        sys.exit(1)
+    if not ALLOWED_IDS:
+        logger.error("TELEGRAM_ALLOWED_USER_IDS is not set. Add your Telegram user ID to .env.")
+        sys.exit(1)
+    return token
+
+
+def main() -> None:
+    token = _check_env()
+
+    logger.info("Initialising database...")
+    init_db()
+
+    logger.info(f"Starting bot (allowed users: {ALLOWED_IDS})")
+    app = Application.builder().token(token).build()
+
+    # Commands
+    app.add_handler(CommandHandler("ping", commands.ping))
+    app.add_handler(CommandHandler("list", commands.list_tasks))
+    app.add_handler(CommandHandler("shop", commands.shopping_list))
+    app.add_handler(CommandHandler("help", commands.help_cmd))
+
+    # Free-text capture (must come after command handlers)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, capture.handle_message))
+
+    logger.info("Bot is running. Press Ctrl+C to stop.")
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
+
+
+if __name__ == "__main__":
+    main()

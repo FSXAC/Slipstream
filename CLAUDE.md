@@ -4,6 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ---
 
+## Working in This Repo
+
+**After completing any work:** update `slipstream-project-plan.md` to mark completed checklist items (`[ ]` → `[x]`) and update the Phase status notes. This keeps the plan accurate as the source of truth for what's done.
+
+---
+
 ## What This Is
 
 Slipstream is a Python-based personal task management system that prints daily tasks as thermal receipt slips. The primary output surface is a **Rongta RP820 thermal receipt printer** (58mm width, ~32 chars per line) connected via Ethernet on port 9100. All interaction — task capture, carry-over, config — happens through a **Telegram bot**. Intelligence lives in a **Claude API triage layer**, not at input time.

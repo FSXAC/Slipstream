@@ -1,0 +1,38 @@
+"""Bot security — allowlist enforcement.
+
+Every handler must be decorated with @authorized.
+Unauthorized senders are silently ignored — no reply, no log.
+"""
+import os
+from functools import wraps
+
+from telegram import Update
+from telegram.ext import ContextTypes
+
+
+def _load_allowed_ids() -> set[int]:
+    raw = os.getenv("TELEGRAM_ALLOWED_USER_IDS", "")
+    ids = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if part:
+            try:
+                ids.add(int(part))
+            except ValueError:
+                pass
+    return ids
+
+
+# Loaded once at import time from the environment.
+ALLOWED_IDS: set[int] = _load_allowed_ids()
+
+
+def authorized(func):
+    """Decorator: silently drop updates from non-allowlisted users."""
+    @wraps(func)
+    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        user = update.effective_user
+        if user is None or user.id not in ALLOWED_IDS:
+            return
+        return await func(update, context)
+    return wrapper

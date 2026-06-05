@@ -27,20 +27,23 @@ def _ts(dt: Optional[datetime]) -> Optional[str]:
 # ── Task ──────────────────────────────────────────────────────────────────────
 
 def _row_to_task(row: sqlite3.Row) -> Task:
+    d = dict(row)
     return Task(
-        id=row["id"],
-        title=row["title"],
-        description=row["description"],
-        status=row["status"],
-        print_type=row["print_type"],
-        parent_id=row["parent_id"],
-        source=row["source"],
-        created_at=_dt(row["created_at"]),
-        due_date=_dt(row["due_date"]),
-        last_printed=_dt(row["last_printed"]),
-        carryover_count=row["carryover_count"],
-        constraints=json.loads(row["constraints"]) if row["constraints"] else None,
-        priority_score=row["priority_score"],
+        id=d["id"],
+        title=d["title"],
+        description=d["description"],
+        status=d["status"],
+        print_type=d["print_type"],
+        parent_id=d["parent_id"],
+        source=d["source"],
+        created_at=_dt(d["created_at"]),
+        due_date=_dt(d["due_date"]),
+        last_printed=_dt(d["last_printed"]),
+        carryover_count=d["carryover_count"],
+        constraints=json.loads(d["constraints"]) if d["constraints"] else None,
+        priority_score=d["priority_score"],
+        energy_score=d.get("energy_score"),
+        estimated_minutes=d.get("estimated_minutes"),
     )
 
 
@@ -50,15 +53,28 @@ def create_task(conn: sqlite3.Connection, task: Task) -> Task:
     conn.execute(
         """INSERT INTO tasks
            (id, title, description, status, print_type, parent_id, source,
-            created_at, due_date, last_printed, carryover_count, constraints, priority_score)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            created_at, due_date, last_printed, carryover_count, constraints,
+            priority_score, energy_score, estimated_minutes)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (task.id, task.title, task.description, task.status, task.print_type,
          task.parent_id, task.source, _ts(task.created_at), _ts(task.due_date),
          _ts(task.last_printed), task.carryover_count,
          json.dumps(task.constraints) if task.constraints else None,
-         task.priority_score),
+         task.priority_score, task.energy_score, task.estimated_minutes),
     )
     return task
+
+
+def update_task_energy(
+    conn: sqlite3.Connection,
+    task_id: str,
+    energy_score: int,
+    estimated_minutes: Optional[int] = None,
+) -> None:
+    conn.execute(
+        "UPDATE tasks SET energy_score = ?, estimated_minutes = ? WHERE id = ?",
+        (energy_score, estimated_minutes, task_id),
+    )
 
 
 def get_task(conn: sqlite3.Connection, task_id: str) -> Optional[Task]:

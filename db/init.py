@@ -5,9 +5,16 @@ from typing import Optional
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 DEFAULT_DB_PATH = Path(__file__).parent.parent / "slipstream.db"
 
-# Future schema changes go here as (version, description, sql) tuples.
-# Each migration runs exactly once, tracked by version number in schema_version.
-MIGRATIONS: list[tuple[int, str, str]] = []
+# Schema migrations — each runs exactly once, tracked by schema_version table.
+# Add new entries here; never modify existing ones.
+MIGRATIONS: list[tuple[int, str, str]] = [
+    (
+        1,
+        "Add energy_score and estimated_minutes to tasks",
+        "ALTER TABLE tasks ADD COLUMN energy_score INTEGER;\n"
+        "ALTER TABLE tasks ADD COLUMN estimated_minutes INTEGER;",
+    ),
+]
 
 
 def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:

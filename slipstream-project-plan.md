@@ -40,7 +40,7 @@ No AI, no Telegram. Just the core loop.
 - [ ] Set sleep to Never (System Settings → Battery → prevent sleep)
 - [x] Create project directory structure with `db/`, `agents/`, `bot/handlers/`, `config/`, `launchd/`, `tests/`, `logs/`
 - [x] Create `.gitignore`, `requirements.txt`, `config/settings.py`; install all deps into `.venv/`
-- [ ] Initialise git repo, push to private remote
+- [x] Initialise git repo, push to private remote
 - [ ] Confirm launchd daemons run without interfering with desktop session (background only, no UI focus)
 
 ### 1.3 SQLite Database ✓ Complete
@@ -125,24 +125,27 @@ No AI, no Telegram. Just the core loop.
 Replace hardcoded task list with live SQLite data. Add the evening loop.
 
 ### 2.1 Telegram Bot Setup
-- [ ] Create bot via @BotFather, save token to `.env`
-- [ ] Write `bot/bot.py` — main bot entrypoint using `python-telegram-bot`
+- [x] Create bot via @BotFather (`t.me/fsxac_mansur_bot`), save token to `.env`
+- [x] Write `bot/bot.py` — main bot entrypoint using `python-telegram-bot`
+- [x] Write `bot/security.py` — `@authorized` decorator, loads `TELEGRAM_ALLOWED_USER_IDS` from `.env`
+- [ ] Add `TELEGRAM_ALLOWED_USER_IDS` to `.env` (get your ID from @userinfobot on Telegram)
 - [ ] Register as launchd daemon: `com.slipstream.bot.plist`
 - [ ] Confirm bot responds to a `/ping` command
-- [ ] Restrict bot to respond only to your Telegram user ID (hard-code allowlist)
+- [x] Restrict bot to respond only to your Telegram user ID (allowlist via `bot/security.py`)
 
 **Tests:**
-- [ ] Send `/ping` — bot replies `pong`
+- [ ] Send `/ping` — bot replies `pong 🏓`
 - [ ] Send a message from an unknown user — bot ignores it silently
 - [ ] Bot survives mac mini restart and reconnects automatically
 
 ### 2.2 Task Capture (Basic)
-- [ ] Write `bot/handlers/capture.py` — receives free-text message, creates task in DB
-- [ ] Store source as `telegram`, status as `backlog`
-- [ ] Reply with confirmation: "Got it — added to backlog: [title]"
-- [ ] Write `bot/handlers/commands.py`:
-  - `/list` — show current backlog (truncated to 10 items)
-  - `/shopping` — show shopping list
+- [x] Write `bot/handlers/capture.py` — free-text → task in DB; `shopping:` prefix → shopping list
+- [x] Store source as `telegram`, status as `backlog`
+- [x] Reply with confirmation: "Got it — added to backlog: *title*"
+- [x] Write `bot/handlers/commands.py`:
+  - `/list` — backlog with due date hints and ⚠️ for constrained tasks (truncated to 10)
+  - `/shop` — show unpurchased shopping items
+  - `/ping` — liveness check
   - `/help` — show available commands
 
 **Tests:**
@@ -194,8 +197,9 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [ ] Carry a task over 3 days — confirm `carryover_count` increments correctly
 
 ### 2.6 Shopping List Mode
-- [ ] Add `shopping_items` capture: messages prefixed with "shopping:" or via `/add-shopping`
-- [ ] Write `/shop` command — prints consolidated shopping slip immediately
+- [x] Add `shopping_items` capture: messages prefixed with `shopping:` (handled in `capture.py`)
+- [x] Write `/shop` command — shows unpurchased items in Telegram (print requires formatter, Phase 1.4)
+- [ ] Print consolidated shopping slip via `/shop` (needs `agents/formatter.py` + printer)
 - [ ] Mark items as `purchased` after shopping slip prints (or via bot confirmation)
 
 **Tests:**
