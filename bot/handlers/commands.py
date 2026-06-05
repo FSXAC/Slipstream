@@ -1,5 +1,5 @@
 """Bot command handlers — /ping, /list, /shop, /help."""
-from datetime import date, timedelta
+from datetime import date
 
 from telegram import Update
 from telegram.ext import ContextTypes

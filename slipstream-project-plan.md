@@ -128,13 +128,13 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [x] Create bot via @BotFather (`t.me/fsxac_mansur_bot`), save token to `.env`
 - [x] Write `bot/bot.py` — main bot entrypoint using `python-telegram-bot`
 - [x] Write `bot/security.py` — `@authorized` decorator, loads `TELEGRAM_ALLOWED_USER_IDS` from `.env`
-- [ ] Add `TELEGRAM_ALLOWED_USER_IDS` to `.env` (get your ID from @userinfobot on Telegram)
+- [x] Add `TELEGRAM_ALLOWED_USER_IDS` to `.env`
 - [ ] Register as launchd daemon: `com.slipstream.bot.plist`
-- [ ] Confirm bot responds to a `/ping` command
+- [x] Confirm bot responds to a `/ping` command
 - [x] Restrict bot to respond only to your Telegram user ID (allowlist via `bot/security.py`)
 
 **Tests:**
-- [ ] Send `/ping` — bot replies `pong 🏓`
+- [x] Send `/ping` — bot replies `pong 🏓`
 - [ ] Send a message from an unknown user — bot ignores it silently
 - [ ] Bot survives mac mini restart and reconnects automatically
 

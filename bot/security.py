@@ -6,8 +6,11 @@ Unauthorized senders are silently ignored — no reply, no log.
 import os
 from functools import wraps
 
+from dotenv import load_dotenv
 from telegram import Update
 from telegram.ext import ContextTypes
+
+load_dotenv()
 
 
 def _load_allowed_ids() -> set[int]:
