@@ -7,13 +7,14 @@ from db.init import init_db, get_connection, MIGRATIONS
 from db.models import Task, Habit, HabitCompletion, HabitStack, Recurring, PrintLog, ShoppingItem
 from db.queries import (
     create_task, get_task, list_tasks_by_status, update_task_status,
-    mark_task_printed, update_task_priority, get_stale_tasks,
+    mark_task_printed, update_task_priority, update_task_energy, get_stale_tasks,
     get_tasks_for_morning, delete_task,
     create_habit, get_habit, get_habit_by_name, list_active_habits,
     update_habit, deactivate_habit,
     log_completion, count_completions_in_window, list_completions_in_window,
-    create_stack, get_stack, list_active_stacks, deactivate_stack,
-    create_recurring, get_recurring, list_due_soon, mark_recurring_completed,
+    create_stack, get_stack, list_active_stacks, update_stack, deactivate_stack,
+    create_recurring, get_recurring, list_due_soon, list_active_recurring,
+    mark_recurring_completed,
     log_print, get_todays_prints, update_print_outcome, get_print_log_by_task,
     add_shopping_item, list_unpurchased, mark_purchased, delete_shopping_item,
 )
@@ -167,6 +168,94 @@ def test_get_tasks_for_morning_respects_limit(db_conn):
 
     batch = get_tasks_for_morning(db_conn, limit=6)
     assert len(batch) == 6
+
+
+def test_get_tasks_for_morning_orders_by_priority(db_conn):
+    low = Task(title="Low priority", status="backlog", priority_score=1.0)
+    high = Task(title="High priority", status="backlog", priority_score=9.0)
+    create_task(db_conn, low)
+    create_task(db_conn, high)
+    db_conn.commit()
+
+    batch = get_tasks_for_morning(db_conn, limit=10)
+    assert batch[0].title == "High priority"
+
+
+def test_update_task_energy(db_conn):
+    task = Task(title="Write report")
+    create_task(db_conn, task)
+    db_conn.commit()
+
+    update_task_energy(db_conn, task.id, 4, 90)
+    db_conn.commit()
+
+    fetched = get_task(db_conn, task.id)
+    assert fetched.energy_score == 4
+    assert fetched.estimated_minutes == 90
+
+
+def test_update_task_energy_null_minutes(db_conn):
+    task = Task(title="Quick call")
+    create_task(db_conn, task)
+    db_conn.commit()
+
+    update_task_energy(db_conn, task.id, 1, None)
+    db_conn.commit()
+
+    fetched = get_task(db_conn, task.id)
+    assert fetched.energy_score == 1
+    assert fetched.estimated_minutes is None
+
+
+def test_update_task_priority(db_conn):
+    task = Task(title="Urgent task")
+    create_task(db_conn, task)
+    db_conn.commit()
+
+    update_task_priority(db_conn, task.id, 8.5)
+    db_conn.commit()
+
+    fetched = get_task(db_conn, task.id)
+    assert fetched.priority_score == 8.5
+
+
+def test_subtasks_linked_via_parent_id(db_conn):
+    parent = Task(title="Clean the apartment", status="cancelled")
+    create_task(db_conn, parent)
+    subtasks = [
+        Task(title=t, source="telegram", status="backlog", parent_id=parent.id)
+        for t in ["Clean kitchen", "Vacuum living room", "Clean bathroom"]
+    ]
+    for st in subtasks:
+        create_task(db_conn, st)
+    db_conn.commit()
+
+    backlog = list_tasks_by_status(db_conn, "backlog")
+    assert len(backlog) == 3
+    assert all(t.parent_id == parent.id for t in backlog)
+
+
+def test_parent_cancelled_not_in_backlog(db_conn):
+    parent = Task(title="Sort out finances", status="cancelled")
+    create_task(db_conn, parent)
+    subtask = Task(title="Pay overdue bills", status="backlog", parent_id=parent.id)
+    create_task(db_conn, subtask)
+    db_conn.commit()
+
+    backlog = list_tasks_by_status(db_conn, "backlog")
+    titles = [t.title for t in backlog]
+    assert "Sort out finances" not in titles
+    assert "Pay overdue bills" in titles
+
+
+def test_energy_score_null_by_default(db_conn):
+    task = Task(title="Untriaged task")
+    create_task(db_conn, task)
+    db_conn.commit()
+
+    fetched = get_task(db_conn, task.id)
+    assert fetched.energy_score is None
+    assert fetched.estimated_minutes is None
 
 
 # ── Habit CRUD ────────────────────────────────────────────────────────────────
@@ -342,3 +431,57 @@ def test_delete_shopping_item(db_conn):
     db_conn.commit()
 
     assert not any(i.id == item.id for i in list_unpurchased(db_conn))
+
+
+def test_update_habit(db_conn):
+    habit = Habit(name="Read", prints_as="📖 READ", quota=5, window="week")
+    create_habit(db_conn, habit)
+    db_conn.commit()
+
+    habit.quota = 7
+    habit.preferred_days = ["sunday"]
+    update_habit(db_conn, habit)
+    db_conn.commit()
+
+    fetched = get_habit(db_conn, habit.id)
+    assert fetched.quota == 7
+    assert fetched.preferred_days == ["sunday"]
+
+
+def test_update_stack(db_conn):
+    stack = HabitStack(anchor_type="habit", anchor_id="h1", steps=["a", "b"])
+    create_stack(db_conn, stack)
+    db_conn.commit()
+
+    stack.steps = ["a", "b", "c"]
+    update_stack(db_conn, stack)
+    db_conn.commit()
+
+    fetched = get_stack(db_conn, stack.id)
+    assert fetched.steps == ["a", "b", "c"]
+
+
+def test_list_active_recurring(db_conn):
+    active = Recurring(
+        name="Monthly review",
+        prints_as="📋 MONTHLY REVIEW",
+        due_date=datetime.now() + timedelta(days=10),
+        recurrence="monthly",
+        advance_days=5,
+    )
+    inactive = Recurring(
+        name="Old task",
+        prints_as="OLD",
+        due_date=datetime.now() + timedelta(days=10),
+        recurrence="monthly",
+        advance_days=5,
+        active=False,
+    )
+    create_recurring(db_conn, active)
+    create_recurring(db_conn, inactive)
+    db_conn.commit()
+
+    results = list_active_recurring(db_conn)
+    ids = [r.id for r in results]
+    assert active.id in ids
+    assert inactive.id not in ids

@@ -5,7 +5,7 @@ from loguru import logger
 from telegram import Update
 from telegram.ext import ContextTypes
 
-from agents.triage import score_energy
+from agents.triage import decompose_task, score_energy
 from bot.security import authorized
 from db.init import get_connection
 from db.models import Task
@@ -37,23 +37,44 @@ async def _add_task(update: Update, text: str) -> None:
     finally:
         conn.close()
 
-    # Triage inline — run sync API call off the event loop, falls back to (3, None)
+    # Run triage off the event loop — both fall back gracefully on API failure
     energy, minutes = await asyncio.to_thread(score_energy, text)
+    subtask_titles = await asyncio.to_thread(decompose_task, text)
 
     conn = get_connection()
     try:
         with conn:
-            update_task_energy(conn, task.id, energy, minutes)
-            update_task_status(conn, task.id, "backlog")
+            if energy is not None:
+                update_task_energy(conn, task.id, energy, minutes)
+
+            if subtask_titles:
+                # Cancel the parent (replaced by subtasks) so it never prints
+                update_task_status(conn, task.id, "cancelled")
+                subtasks = [
+                    Task(title=t, source="telegram", status="backlog", parent_id=task.id)
+                    for t in subtask_titles
+                ]
+                for st in subtasks:
+                    create_task(conn, st)
+            else:
+                update_task_status(conn, task.id, "backlog")
     finally:
         conn.close()
 
-    mins_str = f" · ~{minutes}m" if minutes is not None else ""
-    logger.info(f"Task captured: {task.id} — {task.title!r} (energy={energy}{mins_str})")
-    await update.message.reply_text(
-        f"Got it: *{task.title}*\n⚡ energy {energy}{mins_str}",
-        parse_mode="Markdown",
-    )
+    if subtask_titles:
+        parts = "\n".join(f"{i}. {t}" for i, t in enumerate(subtask_titles, 1))
+        logger.info(f"Task decomposed: {task.id} — {task.title!r} → {len(subtask_titles)} subtasks")
+        await update.message.reply_text(
+            f"Broken into {len(subtask_titles)} tasks:\n{parts}",
+        )
+    else:
+        mins_str = f" · ~{minutes}m" if minutes is not None else ""
+        energy_str = f"⚡ energy {energy}{mins_str}" if energy is not None else "⚡ energy TBD"
+        logger.info(f"Task captured: {task.id} — {task.title!r} (energy={energy}{mins_str})")
+        await update.message.reply_text(
+            f"Got it: *{task.title}*\n{energy_str}",
+            parse_mode="Markdown",
+        )
 
 
 async def _add_shopping(update: Update, text: str) -> None:

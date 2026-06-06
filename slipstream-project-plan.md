@@ -58,12 +58,12 @@ No AI, no Telegram. Just the core loop.
   - `shopping_items` (id, title, added_at, purchased_at)
 - [x] Write `db/init.py` — initialises DB if not present, runs migrations
 - [x] Write `db/models.py` — typed data classes for each table
-- [x] Write `db/queries.py` — CRUD helpers for all entities (22 tests passing)
+- [x] Write `db/queries.py` — CRUD helpers for all entities (48 tests passing)
 - [ ] **Migration:** add `energy_score` and `estimated_minutes` columns to existing `tasks` table
       (Phase 3 triage will populate these; Phase 1 can leave them NULL)
 - [ ] Seed DB with 3–5 hardcoded test tasks for formatter/printer smoke test
 
-**Tests:** ✓ All passing (22 tests in `tests/test_db.py`)
+**Tests:** ✓ All passing (74 tests across `tests/`)
 - [x] Insert a task, read it back, update status, delete it
 - [x] Verify schema migrations run cleanly on fresh DB
 - [x] Verify schema migrations are idempotent (safe to re-run)
@@ -301,51 +301,53 @@ Morning/evening agents are separate launchd-triggered scripts that import from `
   - Token usage logged per call (`in=`, `out=`, `cache_read=`, `cache_write=`)
   - Graceful fallback: exceptions propagate to caller; callers default on failure
 - [x] Write `agents/triage.py` — `score_energy(title, description)` via Haiku:
-  - Returns `(energy_score 1–5, estimated_minutes | None)`
-  - Falls back to `(3, None)` on any API or parse failure
+  - Returns `(energy_score 1–5, estimated_minutes | None)` or `(None, None)` on failure
+  - Falls back to `(None, None)` on any API or parse failure (DB stores NULL; morning agent treats NULL as 3)
   - Smoke tested against 7 real tasks — scores match expected difficulty
 - [x] Run `python -m agents.triage` — confirmed live API calls and correct scores
 
-### 3.1 Claude API Integration
+### 3.1 Claude API Integration ✓ Complete
 - [x] Add `ANTHROPIC_API_KEY` to `.env`
 - [x] Write `agents/claude_client.py` (see 3.0 above)
 
-**Tests:**
-- [ ] Simulate API timeout — confirm graceful fallback (returns None, no crash)
-- [ ] Confirm token usage + model name is logged per call
-- [ ] Confirm Haiku is used by default; Sonnet only when explicitly specified
+**Tests:** ✓ All passing (`tests/test_claude_client.py`)
+- [x] Simulate API timeout — exception propagates to caller (`call()` does not swallow; triage falls back)
+- [x] Confirm token usage + model name is logged per call
+- [x] Confirm Haiku is used by default; Sonnet only when explicitly specified
 
-### 3.2 Energy Scoring
-- [ ] Add energy scoring to `agents/triage.py` — first thing that runs on each new task
-- [ ] Call Claude (Haiku) with task title + description; return `energy_score` (1–5) and `estimated_minutes`
-- [ ] Store both on the task record; used by morning agent to fill energy budget
-- [ ] On API failure: leave `energy_score = NULL`; morning agent treats NULL as 3 (medium)
-- [ ] Energy scale reference for prompting:
+### 3.2 Energy Scoring ✓ Complete
+- [x] Add energy scoring to `agents/triage.py` — first thing that runs on each new task
+- [x] Call Claude (Haiku) with task title + description; return `energy_score` (1–5) and `estimated_minutes`
+- [x] Store both on the task record; used by morning agent to fill energy budget
+- [x] On API failure: `score_energy` returns `(None, None)`; capture handler skips `update_task_energy`, leaving `energy_score = NULL`; morning agent treats NULL as 3 (medium)
+- [x] Energy scale reference for prompting:
   - 1 → ~5 min (quick admin: pay a bill, reply to email, short call)
   - 2 → ~15 min (light errand, quick tidy)
   - 3 → ~30 min (fold laundry, plant care, cooking)
   - 4 → ~45 min (deep clean, admin batch, longer errand)
   - 5 → ~60–75 min (gym session, a run, side project session)
 
-**Tests:**
-- [ ] "Pay Mastercard" → energy_score 1, estimated_minutes ~5
-- [ ] "Fold laundry" → energy_score 3, estimated_minutes ~30
-- [ ] "Gym session" → energy_score 5, estimated_minutes ~60
-- [ ] API failure → energy_score NULL stored cleanly, no exception raised
+**Tests:** ✓ All passing (`tests/test_triage.py`)
+- [ ] "Pay Mastercard" → energy_score 1, estimated_minutes ~5 _(live API; deferred)_
+- [ ] "Fold laundry" → energy_score 3, estimated_minutes ~30 _(live API; deferred)_
+- [ ] "Gym session" → energy_score 5, estimated_minutes ~60 _(live API; deferred)_
+- [x] API failure → `(None, None)` returned; energy_score NULL stored cleanly, no exception raised
 
-### 3.3 Task Decomposition
-- [ ] Write `agents/triage.py` — runs on new tasks in `inbox` status
-- [ ] Triage agent calls Claude API to assess if task is atomic or decomposable
-- [ ] Atomic tasks: status → `backlog`
-- [ ] Decomposable tasks: create subtasks, link via `parent_id`, schedule first for tomorrow
-- [ ] Confirmation message updated: "Broken into 3 tasks. Printing 'Clean kitchen' tomorrow."
+### 3.3 Task Decomposition ✓ Complete
+- [x] Add `decompose_task(title, description)` to `agents/triage.py`
+- [x] Uses Sonnet (`claude-sonnet-4-6`) for reasoning quality
+- [x] Returns list of subtask titles (2–5) if decomposable, else None
+- [x] Atomic tasks: parent status → `backlog`
+- [x] Decomposable tasks: parent status → `cancelled`; subtasks created with `parent_id`, status `backlog`
+- [x] Confirmation message updated: "Broken into N tasks:\n1. X\n2. Y…"
+- [x] On API failure: falls back to treating task as atomic (parent goes to backlog as usual)
 
-**Tests:**
-- [ ] "Buy groceries" → atomic, goes straight to backlog
-- [ ] "Clean the apartment" → decomposed into 3 subtasks, parent_id linked
-- [ ] "Sort out finances" → decomposed, first subtask scheduled
-- [ ] Decomposed tasks appear correctly in `/list`
-- [ ] Slip shows `part of: apt clean (1/3)` correctly
+**Tests:** ✓ All passing (`tests/test_triage.py`, `tests/test_db.py`)
+- [ ] "Buy groceries" → atomic, goes straight to backlog _(live API; deferred)_
+- [x] Decomposed tasks: subtasks linked via `parent_id`; parent in `cancelled`, not in morning backlog
+- [ ] "Sort out finances" → decomposed, first subtask scheduled _(live API; deferred)_
+- [ ] Decomposed tasks appear correctly in `/list` _(manual test)_
+- [ ] Slip shows `part of: apt clean (1/3)` _(deferred to Phase 1.4 formatter)_
 
 ### 3.4 Deduplication
 - [ ] Triage agent checks new task against existing backlog via Claude semantic similarity

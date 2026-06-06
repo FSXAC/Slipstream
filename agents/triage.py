@@ -9,7 +9,7 @@ from typing import Optional
 
 from loguru import logger
 
-from agents.claude_client import HAIKU, call
+from agents.claude_client import HAIKU, SONNET, call
 
 _ENERGY_SYSTEM = """\
 You are a task energy scorer for a personal productivity system.
@@ -19,20 +19,38 @@ Given a task title (and optional description), return a JSON object with exactly
   "estimated_minutes": integer estimate of completion time, or null if unknown
 
 Energy scale:
-  1 = trivial  (< 5 min, send a message, quick lookup)
-  2 = easy     (< 30 min, clear steps, low cognitive load)
-  3 = medium   (30–90 min, some thinking required)
-  4 = hard     (1–3 hours, sustained focus or coordination)
-  5 = demanding (3+ hours, cognitively draining or highly complex)
+  1 = trivial  (< 5 min, pay a bill, send a reply, quick lookup)
+  2 = easy     (< 30 min, light errand, quick tidy)
+  3 = medium   (30 min, fold laundry, plant care, cooking)
+  4 = hard     (45 min, deep clean, admin batch, longer errand)
+  5 = demanding (60–75 min, gym session, a run, side project session)
+
+Respond with valid JSON only. No explanation, no markdown fences."""
+
+_DECOMPOSE_SYSTEM = """\
+You are a task decomposition assistant for a personal productivity system.
+
+Determine if a task is atomic (completable in one focused session) or should be broken into subtasks.
+
+If atomic: return {"decomposable": false}
+If decomposable: return {"decomposable": true, "subtasks": ["subtask 1", "subtask 2", ...]}
+
+Rules:
+- Only decompose if the task has 2+ genuinely distinct steps
+- Create 2–5 subtasks, each completable in one session
+- Keep subtask titles short and actionable (under 60 chars)
+- Buying a single item, making a call, or paying a bill is atomic
+- "Clean the apartment" or "sort out finances" is decomposable
 
 Respond with valid JSON only. No explanation, no markdown fences."""
 
 
-def score_energy(title: str, description: str = "") -> tuple[int, Optional[int]]:
+def score_energy(title: str, description: str = "") -> tuple[Optional[int], Optional[int]]:
     """Score a task's energy cost via Haiku.
 
-    Returns (energy_score 1-5, estimated_minutes or None).
-    Falls back to (3, None) on any API or parse failure.
+    Returns (energy_score 1–5, estimated_minutes) or (None, None) on any failure.
+    Callers should leave energy_score as NULL in the DB on failure; the morning
+    agent treats NULL as 3 (medium).
     """
     content = title if not description else f"{title}\n\n{description}"
     try:
@@ -55,8 +73,42 @@ def score_energy(title: str, description: str = "") -> tuple[int, Optional[int]]
         return score, int(minutes) if minutes is not None else None
 
     except Exception as exc:
-        logger.warning(f"triage.score_energy failed ({exc!r}); defaulting to 3")
-        return 3, None
+        logger.warning(f"triage.score_energy failed ({exc!r}); leaving energy_score NULL")
+        return None, None
+
+
+def decompose_task(title: str, description: str = "") -> Optional[list[str]]:
+    """Check whether a task should be broken into subtasks.
+
+    Returns a list of subtask titles (2–5) if decomposable, else None.
+    Falls back to None (treat as atomic) on any API or parse failure.
+    Uses Sonnet for reasoning quality.
+    """
+    content = title if not description else f"{title}\n\n{description}"
+    try:
+        raw = call(
+            messages=[{"role": "user", "content": content}],
+            system=_DECOMPOSE_SYSTEM,
+            model=SONNET,
+            max_tokens=256,
+        )
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
+        if not match:
+            raise ValueError(f"no JSON in response: {raw!r}")
+        data = json.loads(match.group())
+
+        if not data.get("decomposable"):
+            return None
+
+        subtasks = data.get("subtasks", [])
+        if not isinstance(subtasks, list) or not subtasks:
+            return None
+
+        return [str(s).strip() for s in subtasks[:5]]
+
+    except Exception as exc:
+        logger.warning(f"triage.decompose_task failed ({exc!r}); treating as atomic")
+        return None
 
 
 if __name__ == "__main__":
