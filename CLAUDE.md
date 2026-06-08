@@ -138,6 +138,15 @@ Constraint tags (appended to any task title): `[biz]`, `[biz: hours]`, `[weekend
 ### Habit quota logic
 Habits have a `quota` and `window` (week/month). The morning agent checks pace before printing a habit slip: suppress if quota already met, print if behind pace or on a preferred day, send a Telegram nudge if `nudge_threshold` is breached. Window resets: weeks on Monday 00:00, months on the 1st. Habit completion is logged via Telegram, not inferred.
 
+### Habit stacking design
+Habits are independent rows in the `habits` table. A stack is an ordered array of `habit_id`s in `habit_stacks.steps` (max 3). This means habits must exist in the DB before they can be added to a stack — but the bot UX hides this: the `/stack` handler resolves names to IDs and **creates missing habits inline** if they don't exist yet.
+
+Both interaction patterns should work:
+- **Two-step**: create habits individually, then chain them ("add a habit: meditate 5×/week", then "stack: meditate → journal")
+- **One-shot**: describe the full stack and let the handler create everything ("morning stack: meditate then journal, 5×/week")
+
+**Key invariant — stacks are a print hint, not a constraint**: a habit that belongs to a stack still fires as a standalone slip on days when the stack doesn't print (e.g. a rest day for one of the other habits). The morning agent suppresses the standalone slip only when the stack is already being printed that day. This means no habit is ever silently skipped just because it's in a stack.
+
 ### Printer interface
 `agents/printer.py` connects to `Network("<ip>", port=9100)` via `python-escpos`. Always check network reachability before printing. On failure: send the full task list as a Telegram message and create a "check printer" task in the backlog (high priority). Log all print jobs to `print_log` with `print_type` and `outcome`.
 

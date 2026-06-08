@@ -395,10 +395,15 @@ Telegram message
 ### 4.4 Habit Stack Builder
 - [ ] Write `bot/handlers/stacks.py` — manage stacks via NL
 - [ ] Max 3 steps per stack; circular stack detection
+- [ ] Stack handler (Sonnet) resolves habit names to IDs; creates missing habits inline if they don't exist yet
+- [ ] Support both two-step flow (create habits individually, then chain) and one-shot ("morning stack: meditate then journal, 5×/week")
+- [ ] `/stack` with no args → list active stacks
 
 ### 4.5 Morning Agent — Chain Assembly
 - [ ] Assemble habit chains before selecting standalone tasks
 - [ ] Chains count as their total energy against the budget
+- [ ] Track which habit IDs are covered by a printed stack that day; suppress standalone slip for those habits only
+- [ ] Habit in a stack still fires as standalone on days the stack doesn't print — stack is a print-together hint, not a gate
 
 ### 4.6 Habit Pace Nudges
 - [ ] Nudge logic in `agents/evening.py`
