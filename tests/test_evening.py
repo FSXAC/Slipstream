@@ -5,7 +5,7 @@ import pytest
 
 from agents.evening import _build_keyboard, _run_timeout_with_conn, run_send
 from db.models import Task
-from db.queries import create_task, list_tasks_by_status
+from db.queries import create_task, get_task, list_tasks_by_status
 
 
 # ── _build_keyboard ───────────────────────────────────────────────────────────
@@ -86,6 +86,45 @@ def test_run_timeout_only_clears_printed_today(db_conn):
 
     count = _run_timeout_with_conn(db_conn)
     assert count == 1
+
+
+# ── nightly re-scoring ────────────────────────────────────────────────────────
+
+def test_run_timeout_rescores_backlog(db_conn):
+    backlog_task = Task(title='Buy milk', status='backlog', carryover_count=2)
+    create_task(db_conn, backlog_task)
+    db_conn.commit()
+
+    _run_timeout_with_conn(db_conn)
+    db_conn.commit()
+
+    refreshed = get_task(db_conn, backlog_task.id)
+    assert refreshed.priority_score is not None
+    assert refreshed.priority_score == pytest.approx(2.0)  # 2 carryovers × 1.0
+
+
+def test_run_timeout_urgent_prefix_scored(db_conn):
+    t = Task(title='urgent: submit form', status='backlog', carryover_count=0)
+    create_task(db_conn, t)
+    db_conn.commit()
+
+    _run_timeout_with_conn(db_conn)
+    db_conn.commit()
+
+    refreshed = get_task(db_conn, t.id)
+    assert refreshed.priority_score >= 10.0
+
+
+def test_run_timeout_rescoring_does_not_affect_non_backlog(db_conn):
+    done_task = Task(title='Finished task', status='done', carryover_count=0)
+    create_task(db_conn, done_task)
+    db_conn.commit()
+
+    _run_timeout_with_conn(db_conn)
+    db_conn.commit()
+
+    refreshed = get_task(db_conn, done_task.id)
+    assert refreshed.priority_score is None
 
 
 # ── run_send ──────────────────────────────────────────────────────────────────

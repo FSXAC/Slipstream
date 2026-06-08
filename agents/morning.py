@@ -82,13 +82,25 @@ def select_batch(tasks: list[Task]) -> list[Task]:
     return batch
 
 
-def _run_with_conn(conn, *, _printer=None) -> bool:
+def _defer_business_hours(tasks: list[Task], today: date) -> list[Task]:
+    """Remove business-hours tasks on weekends (Sat=5, Sun=6)."""
+    if today.weekday() < 5:
+        return tasks
+    return [
+        t for t in tasks
+        if not (t.constraints and t.constraints.get('type') == 'business_hours')
+    ]
+
+
+def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     """Core logic: select batch from DB, print, mark printed. Returns True on success."""
+    _today = today or date.today()
     backlog = list_tasks_by_status(conn, 'backlog')
     if not backlog:
         logger.info('morning: backlog empty — nothing to print')
         return True
 
+    backlog = _defer_business_hours(backlog, _today)
     batch = select_batch(backlog)
     if not batch:
         logger.info('morning: select_batch returned empty — nothing to print')

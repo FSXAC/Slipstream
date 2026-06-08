@@ -123,6 +123,17 @@ def update_task_priority(conn: sqlite3.Connection, task_id: str, score: float) -
     conn.execute("UPDATE tasks SET priority_score = ? WHERE id = ?", (score, task_id))
 
 
+def update_task_constraints(
+    conn: sqlite3.Connection,
+    task_id: str,
+    constraints: Optional[dict],
+) -> None:
+    conn.execute(
+        "UPDATE tasks SET constraints = ? WHERE id = ?",
+        (json.dumps(constraints) if constraints else None, task_id),
+    )
+
+
 def get_stale_tasks(conn: sqlite3.Connection, days: int = 14) -> list[Task]:
     threshold = _ts(datetime.now() - timedelta(days=days))
     rows = conn.execute(

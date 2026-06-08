@@ -5,11 +5,11 @@ from loguru import logger
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
-from agents.triage import check_duplicate, decompose_task, score_energy
+from agents.triage import check_duplicate, decompose_task, detect_constraints, score_energy
 from bot.security import authorized
 from db.init import get_connection
 from db.models import Task
-from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, update_task_energy, update_task_status
+from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, update_task_constraints, update_task_energy, update_task_status
 
 SHOPPING_PREFIX = "shopping:"
 PRINT_PREFIX = "print:"
@@ -40,15 +40,18 @@ async def _add_task(update: Update, text: str) -> None:
     finally:
         conn.close()
 
-    # Run triage off the event loop — both fall back gracefully on API failure
+    # Run triage off the event loop — all fall back gracefully on API failure
     energy, minutes = await asyncio.to_thread(score_energy, text)
     subtask_titles = await asyncio.to_thread(decompose_task, text)
+    constraints = await asyncio.to_thread(detect_constraints, text)
 
     conn = get_connection()
     try:
         with conn:
             if energy is not None:
                 update_task_energy(conn, task.id, energy, minutes)
+            if constraints is not None:
+                update_task_constraints(conn, task.id, constraints)
 
             if subtask_titles:
                 # Cancel the parent (replaced by subtasks) so it never prints

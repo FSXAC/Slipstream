@@ -136,6 +136,57 @@ def check_duplicate(new_title: str, backlog: list) -> tuple[bool, Optional[str]]
         return False, None
 
 
+_CONSTRAINT_SYSTEM = """\
+You are a constraint detector for a personal task management system.
+
+Given a task title, determine if the task requires business hours to complete
+(i.e. it requires contacting or visiting a business, institution, doctor, government office,
+or any entity that operates Mon–Fri during business hours).
+
+If business-hours constraint detected:
+  return {"type": "business_hours", "note": "Mon–Fri 9am–5pm"}
+
+If no constraint:
+  return {"type": null}
+
+Rules:
+- Only flag business_hours for tasks that require interacting with an external institution
+- Personal tasks (cleaning, exercise, cooking, reading, grocery shopping) have no constraints
+- Respond with valid JSON only. No explanation, no markdown fences."""
+
+
+def detect_constraints(title: str) -> Optional[dict]:
+    """Detect time/location constraints on a task via Haiku.
+
+    Returns {"type": "business_hours", "note": "..."} or None.
+    Falls back to None on any API or parse failure.
+    """
+    try:
+        raw = call(
+            messages=[{"role": "user", "content": title}],
+            system=_CONSTRAINT_SYSTEM,
+            model=HAIKU,
+            max_tokens=64,
+        )
+        match = re.search(r"\{[^}]+\}", raw, re.DOTALL)
+        if not match:
+            raise ValueError(f"no JSON in response: {raw!r}")
+        data = json.loads(match.group())
+
+        ctype = data.get("type")
+        if not ctype:
+            logger.info(f'triage.detect_constraints: "{title}" → no constraints')
+            return None
+
+        result = {"type": ctype, "note": data.get("note", "")}
+        logger.info(f'triage.detect_constraints: "{title}" → {result}')
+        return result
+
+    except Exception as exc:
+        logger.warning(f"triage.detect_constraints failed ({exc!r}); treating as unconstrained")
+        return None
+
+
 def decompose_task(title: str, description: str = "") -> Optional[list[str]]:
     """Check whether a task should be broken into subtasks.
 

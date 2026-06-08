@@ -25,9 +25,10 @@ from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 
 from config.log_setup import setup
 from config.settings import DB_PATH
+from agents.scorer import score_priority
 from db.init import get_connection
 from db.models import Task
-from db.queries import get_printed_today, update_task_status
+from db.queries import get_printed_today, list_tasks_by_status, update_task_priority, update_task_status
 
 
 def _build_keyboard(tasks: list[Task]) -> InlineKeyboardMarkup:
@@ -96,12 +97,20 @@ def _run_timeout_with_conn(conn) -> int:
     """Mark all still-printed tasks done/dropped. Returns count cleared.
 
     on_demand tasks → 'dropped' (user ignored them); morning tasks → 'done'.
+    Also re-scores all backlog tasks for tomorrow's morning agent.
     """
     tasks = get_printed_today(conn)
     for task in tasks:
         if task.id:
             final = 'dropped' if task.print_type == 'on_demand' else 'done'
             update_task_status(conn, task.id, final)
+
+    backlog = list_tasks_by_status(conn, 'backlog')
+    for task in backlog:
+        if task.id:
+            update_task_priority(conn, task.id, score_priority(task))
+    logger.info(f'evening timeout: re-scored {len(backlog)} backlog task(s)')
+
     return len(tasks)
 
 

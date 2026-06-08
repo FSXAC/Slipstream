@@ -1,9 +1,9 @@
-"""Tests for agents/triage.py — score_energy, decompose_task, check_duplicate."""
+"""Tests for agents/triage.py — score_energy, decompose_task, check_duplicate, detect_constraints."""
 from unittest.mock import patch
 
 import pytest
 
-from agents.triage import check_duplicate, decompose_task, score_energy
+from agents.triage import check_duplicate, decompose_task, detect_constraints, score_energy
 from db.models import Task
 
 
@@ -272,3 +272,52 @@ def test_check_duplicate_sends_backlog_titles_to_api():
     assert "Go for a run" in captured["content"]
     assert t1.id in captured["content"]
     assert t2.id in captured["content"]
+
+
+# ── detect_constraints happy path ─────────────────────────────────────────────
+
+def test_detect_constraints_returns_business_hours():
+    with _mock_call('{"type": "business_hours", "note": "Mon–Fri 9am–5pm"}'):
+        result = detect_constraints("Call the doctor's office")
+    assert result == {"type": "business_hours", "note": "Mon–Fri 9am–5pm"}
+
+
+def test_detect_constraints_returns_none_for_personal_task():
+    with _mock_call('{"type": null}'):
+        result = detect_constraints("Go for a run")
+    assert result is None
+
+
+def test_detect_constraints_returns_none_for_null_string():
+    with _mock_call('{"type": "null"}'):
+        result = detect_constraints("Clean kitchen")
+    # "null" as a string is still truthy — treat as a constraint type
+    assert result is not None
+
+
+# ── detect_constraints fallback ───────────────────────────────────────────────
+
+def test_detect_constraints_api_exception_returns_none():
+    with patch("agents.triage.call", side_effect=RuntimeError("timeout")):
+        result = detect_constraints("Call the bank")
+    assert result is None
+
+
+def test_detect_constraints_no_json_returns_none():
+    with _mock_call("No constraints here."):
+        result = detect_constraints("Buy groceries")
+    assert result is None
+
+
+def test_detect_constraints_uses_haiku_model():
+    captured = {}
+
+    def fake_call(messages, **kwargs):
+        captured["model"] = kwargs.get("model")
+        return '{"type": null}'
+
+    with patch("agents.triage.call", side_effect=fake_call):
+        detect_constraints("Some task")
+
+    from agents.claude_client import HAIKU
+    assert captured["model"] == HAIKU

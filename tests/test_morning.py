@@ -1,10 +1,58 @@
 """Tests for the live morning agent (agents/morning.py)."""
+from datetime import date
+
 import pytest
 
-from agents.morning import _eff_energy, select_batch, _run_with_conn
+from agents.morning import _defer_business_hours, _eff_energy, select_batch, _run_with_conn
 from config.settings import DAILY_ENERGY_BUDGET, DEFAULT_ENERGY_SCORE, MAX_SLIPS
 from db.models import Task
 from db.queries import create_task, list_tasks_by_status
+
+
+# ── _defer_business_hours ─────────────────────────────────────────────────────
+
+MONDAY = date(2026, 6, 1)    # weekday
+SATURDAY = date(2026, 6, 6)  # weekend
+SUNDAY = date(2026, 6, 7)    # weekend
+
+
+def _biz_task(title='Call bank') -> Task:
+    return Task(title=title, status='backlog', constraints={'type': 'business_hours', 'note': 'Mon–Fri 9am–5pm'})
+
+
+def _plain_task(title='Buy groceries') -> Task:
+    return Task(title=title, status='backlog')
+
+
+def test_defer_biz_hours_weekday_keeps_all():
+    tasks = [_biz_task(), _plain_task()]
+    result = _defer_business_hours(tasks, MONDAY)
+    assert len(result) == 2
+
+
+def test_defer_biz_hours_saturday_removes_biz():
+    tasks = [_biz_task(), _plain_task()]
+    result = _defer_business_hours(tasks, SATURDAY)
+    assert len(result) == 1
+    assert result[0].title == 'Buy groceries'
+
+
+def test_defer_biz_hours_sunday_removes_biz():
+    tasks = [_biz_task(), _plain_task()]
+    result = _defer_business_hours(tasks, SUNDAY)
+    assert len(result) == 1
+
+
+def test_defer_biz_hours_all_biz_on_weekend_returns_empty():
+    tasks = [_biz_task('Call doctor'), _biz_task('Call bank')]
+    result = _defer_business_hours(tasks, SATURDAY)
+    assert result == []
+
+
+def test_defer_biz_hours_no_constraints_always_kept():
+    tasks = [_plain_task('Run'), _plain_task('Cook')]
+    result = _defer_business_hours(tasks, SATURDAY)
+    assert len(result) == 2
 
 
 # ── _eff_energy ────────────────────────────────────────────────────────────────
@@ -137,3 +185,21 @@ def test_run_with_conn_multiple_tasks_stay_within_budget(db_conn):
     total_energy = sum(_eff_energy(t) for t in printed)
     assert total_energy <= DAILY_ENERGY_BUDGET
     assert len(printed) <= MAX_SLIPS
+
+
+def test_run_with_conn_defers_biz_hours_on_weekend(db_conn):
+    biz = Task(title='Call bank', energy_score=1, status='backlog',
+               constraints={'type': 'business_hours', 'note': 'Mon–Fri 9am–5pm'})
+    plain = Task(title='Buy groceries', energy_score=1, status='backlog')
+    create_task(db_conn, biz)
+    create_task(db_conn, plain)
+    db_conn.commit()
+
+    p = DummyPrinter()
+    ok = _run_with_conn(db_conn, _printer=p, today=SATURDAY)
+    assert ok is True
+
+    printed = list_tasks_by_status(db_conn, 'printed')
+    titles = {t.title for t in printed}
+    assert 'Call bank' not in titles
+    assert 'Buy groceries' in titles

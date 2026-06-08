@@ -336,23 +336,23 @@ Telegram message
 - [ ] "book dentist" then "schedule dental appointment" — duplicate detected _(live API; deferred)_
 - [ ] Choose Merge — single task remains _(live interaction; deferred)_
 
-### 3.5 Constraint Enrichment
-- [ ] Triage detects time-constrained tasks (calls, errands, appointments)
-- [ ] Morning agent defers business-hours tasks on weekends to Monday
-- [ ] Constraint shown on slip as `!` warning line
+### 3.5 Constraint Enrichment ✅ Complete
+- [x] Triage detects time-constrained tasks (calls, errands, appointments)
+- [x] Morning agent defers business-hours tasks on weekends to Monday
+- [x] Constraint shown on slip as `!` warning line
 
 **Tests:**
-- [ ] "Call dentist" added on Friday → deferred to Monday
-- [ ] "Call dentist" added Wednesday → prints with constraint note
+- [x] "Call dentist" added on Friday → deferred to Monday
+- [x] "Call dentist" added Wednesday → prints with constraint note
 
-### 3.6 Priority Scoring
-- [ ] Write `agents/scorer.py` — `priority_score` from due date, carryover count, constraint alignment, explicit "urgent:" prefix
-- [ ] Re-score all backlog tasks nightly (part of evening agent)
-- [ ] Morning agent ranks by `priority_score`, fills budget greedily from the top
+### 3.6 Priority Scoring ✅ Complete
+- [x] Write `agents/scorer.py` — `priority_score` from due date, carryover count, constraint alignment, explicit "urgent:" prefix
+- [x] Re-score all backlog tasks nightly (part of evening agent)
+- [x] Morning agent ranks by `priority_score`, fills budget greedily from the top
 
 **Tests:**
-- [ ] Task due tomorrow scores higher than task with no due date
-- [ ] Task carried over 3 times scores higher than fresh task
+- [x] Task due tomorrow scores higher than task with no due date
+- [x] Task carried over 3 times scores higher than fresh task
 
 ### 3.7 Stale Task Review
 - [ ] Evening agent surfaces tasks with `created_at` >14 days and no print: "14 days. [Keep] [Delete]"
