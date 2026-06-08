@@ -9,9 +9,9 @@ import sys
 from dotenv import load_dotenv
 from loguru import logger
 from telegram import Update
-from telegram.ext import Application, CommandHandler, MessageHandler, filters
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from bot.handlers import capture, commands
+from bot.handlers import capture, commands, carryover
 from bot.security import ALLOWED_IDS
 from config.log_setup import setup
 from db.init import init_db
@@ -45,6 +45,9 @@ def main() -> None:
     app.add_handler(CommandHandler("list", commands.list_tasks))
     app.add_handler(CommandHandler("shop", commands.shopping_list))
     app.add_handler(CommandHandler("help", commands.help_cmd))
+
+    # Carry-over inline keyboard callbacks (evening check-in)
+    app.add_handler(CallbackQueryHandler(carryover.handle))
 
     # Free-text capture (must come after command handlers)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, capture.handle_message))

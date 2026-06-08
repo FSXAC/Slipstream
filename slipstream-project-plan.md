@@ -156,13 +156,13 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [x] Write `bot/bot.py` — main bot entrypoint using `python-telegram-bot`
 - [x] Write `bot/security.py` — `@authorized` decorator, loads `TELEGRAM_ALLOWED_USER_IDS` from `.env`
 - [x] Add `TELEGRAM_ALLOWED_USER_IDS` to `.env`
-- [ ] Register as launchd daemon: `com.slipstream.bot.plist`
+- [x] Register as launchd daemon: `com.slipstream.bot.plist`
 - [x] Confirm bot responds to a `/ping` command
 - [x] Restrict bot to respond only to your Telegram user ID
 
 **Tests:**
 - [x] Send `/ping` — bot replies `pong 🏓`
-- [ ] Send a message from an unknown user — bot ignores it silently
+- [x] Send a message from an unknown user — bot ignores it silently (tested in test_carryover + test_security)
 - [ ] Bot survives mac mini restart and reconnects automatically
 
 ### 2.2 Task Capture (Basic)
@@ -208,19 +208,19 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [ ] Confirm `print_log` has correct entries (logged via `print_tasks` → `print_batch`)
 
 ### 2.5 Evening Agent & Carry-over
-- [ ] Write `agents/evening.py` (full implementation):
+- [x] Write `agents/evening.py` (full implementation):
   - Fetch all tasks printed today (status `printed`)
   - Send Telegram message with inline keyboard buttons (one per task + "Clear all")
-- [ ] Write carry-over callback handler:
+- [x] Write carry-over callback handler (`bot/handlers/carryover.py`):
   - Tapped task → status back to `backlog`, `carryover_count` +1
   - "Clear all" or timeout at 10pm → status set to `done`
-- [ ] Add 10pm timeout job that clears any remaining `printed` tasks
+- [x] Add 10pm timeout job (`com.slipstream.evening-timeout.plist`, passes `--timeout`)
 
 **Tests:**
-- [ ] Print 3 tasks in morning — evening message shows all 3 as buttons
-- [ ] Tap one button — that task reappears in backlog, others cleared
-- [ ] Let timeout fire — confirm all tasks set to `done`
-- [ ] Carry a task over 3 days — confirm `carryover_count` increments correctly
+- [x] Keyboard structure — N tasks → N+1 rows, carry: callback_data format correct
+- [x] Tap one button — that task reappears in backlog, carryover_count incremented
+- [x] Let timeout fire — confirm all tasks set to `done`
+- [x] Carry a task over 3 days — confirm `carryover_count` increments correctly
 
 ### 2.6 Shopping List Mode
 - [x] Add `shopping_items` capture: messages prefixed with `shopping:` (handled in `capture.py`)

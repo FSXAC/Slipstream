@@ -1,12 +1,19 @@
-"""
-Evening agent — carry-over + habit nudges via Telegram.
-Full implementation is Phase 2.5. This stub ensures the launchd plist
-loads cleanly and logs a no-op entry until then.
+"""Evening agent — carry-over keyboard (9pm) and timeout cleanup (10pm).
+
+Run as:
+  python agents/evening.py           # 9pm: send keyboard
+  python agents/evening.py --timeout # 10pm: mark remaining printed tasks as done
+
+Uses a bare Bot (no Application/run_polling) to avoid PTB 409 conflict
+with the running bot daemon.
 """
 from __future__ import annotations
 
+import asyncio
+import os
 import sys
 from pathlib import Path
+from typing import Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -14,14 +21,105 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from loguru import logger
+from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 
 from config.log_setup import setup
+from config.settings import DB_PATH
+from db.init import get_connection
+from db.models import Task
+from db.queries import get_printed_today, update_task_status
 
 
-def run() -> None:
+def _build_keyboard(tasks: list[Task]) -> InlineKeyboardMarkup:
+    rows = []
+    for task in tasks:
+        label = task.title[:32] if len(task.title) <= 32 else task.title[:31] + '…'
+        rows.append([InlineKeyboardButton(f"↩ {label}", callback_data=f"carry:{task.id}")])
+    rows.append([InlineKeyboardButton("✓ Clear all", callback_data="done_all")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def _send_async(tasks: list[Task], token: str, chat_id: int) -> None:
+    keyboard = _build_keyboard(tasks)
+    n = len(tasks)
+    text = (
+        f"*Evening check-in* — {n} task{'s' if n != 1 else ''} printed today\n\n"
+        "Tap ↩ to carry over to tomorrow, or *Clear all* to mark everything done."
+    )
+    async with Bot(token) as bot:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_markup=keyboard,
+            parse_mode="Markdown",
+        )
+
+
+def run_send(*, _sender: Optional[Callable[[list[Task]], None]] = None, _conn=None) -> None:
+    """9pm job: fetch today's printed tasks and send carry-over keyboard."""
     setup('evening')
-    logger.info('Evening agent: not yet implemented (Phase 2.5)')
+
+    own_conn = _conn is None
+    conn = _conn if _conn is not None else get_connection(DB_PATH)
+    try:
+        tasks = get_printed_today(conn)
+    finally:
+        if own_conn:
+            conn.close()
+
+    if not tasks:
+        logger.info('evening: no tasks printed today — skipping')
+        return
+
+    logger.info(f'evening: sending carry-over for {len(tasks)} task(s)')
+
+    if _sender is not None:
+        _sender(tasks)
+        return
+
+    token = os.getenv("TELEGRAM_TOKEN", "").strip()
+    if not token:
+        logger.error("evening: TELEGRAM_TOKEN not set")
+        sys.exit(1)
+
+    from bot.security import ALLOWED_IDS
+    if not ALLOWED_IDS:
+        logger.error("evening: TELEGRAM_ALLOWED_USER_IDS not set — no recipient")
+        sys.exit(1)
+    chat_id = next(iter(ALLOWED_IDS))
+
+    asyncio.run(_send_async(tasks, token, chat_id))
+    logger.info('evening: carry-over message sent')
+
+
+def _run_timeout_with_conn(conn) -> int:
+    """Mark all still-printed tasks as done. Returns count cleared."""
+    tasks = get_printed_today(conn)
+    for task in tasks:
+        if task.id:
+            update_task_status(conn, task.id, 'done')
+    return len(tasks)
+
+
+def run_timeout() -> None:
+    """10pm job: clear any remaining printed tasks → done."""
+    setup('evening')
+
+    conn = get_connection(DB_PATH)
+    try:
+        count = _run_timeout_with_conn(conn)
+        conn.commit()
+        logger.info(f'evening timeout: cleared {count} task(s) → done')
+    except Exception as exc:
+        logger.exception(f'evening timeout: error: {exc}')
+        conn.rollback()
+        sys.exit(1)
+    finally:
+        conn.close()
 
 
 if __name__ == '__main__':
-    run()
+    if '--timeout' in sys.argv:
+        run_timeout()
+    else:
+        run_send()

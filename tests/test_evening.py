@@ -1,0 +1,109 @@
+"""Tests for agents/evening.py — keyboard builder, timeout, run_send."""
+from datetime import datetime
+
+import pytest
+
+from agents.evening import _build_keyboard, _run_timeout_with_conn, run_send
+from db.models import Task
+from db.queries import create_task, list_tasks_by_status
+
+
+# ── _build_keyboard ───────────────────────────────────────────────────────────
+
+def _make_tasks(*titles) -> list[Task]:
+    return [Task(title=t, status='printed') for t in titles]
+
+
+def test_build_keyboard_empty_tasks():
+    kb = _build_keyboard([])
+    assert len(kb.inline_keyboard) == 1
+    assert kb.inline_keyboard[0][0].callback_data == 'done_all'
+
+
+def test_build_keyboard_has_one_row_per_task_plus_done_all():
+    kb = _build_keyboard(_make_tasks('a', 'b', 'c'))
+    assert len(kb.inline_keyboard) == 4  # 3 tasks + done_all
+
+
+def test_build_keyboard_carry_callback_data():
+    task = Task(title='Buy milk', status='printed')
+    kb = _build_keyboard([task])
+    assert kb.inline_keyboard[0][0].callback_data == f'carry:{task.id}'
+
+
+def test_build_keyboard_done_all_is_last_row():
+    kb = _build_keyboard(_make_tasks('x', 'y'))
+    assert kb.inline_keyboard[-1][0].callback_data == 'done_all'
+
+
+def test_build_keyboard_long_title_truncated():
+    long_title = 'A' * 50
+    kb = _build_keyboard([Task(title=long_title, status='printed')])
+    label = kb.inline_keyboard[0][0].text
+    assert len(label) <= 36  # '↩ ' + up to 34 chars max with ellipsis
+
+
+# ── _run_timeout_with_conn ────────────────────────────────────────────────────
+
+def _insert_printed(conn, title: str) -> Task:
+    t = Task(title=title, status='printed', last_printed=datetime.now())
+    create_task(conn, t)
+    conn.execute(
+        "UPDATE tasks SET status='printed', last_printed=? WHERE id=?",
+        (datetime.now().isoformat(), t.id),
+    )
+    conn.commit()
+    return t
+
+
+def test_run_timeout_marks_printed_as_done(db_conn):
+    _insert_printed(db_conn, 'Task A')
+    _insert_printed(db_conn, 'Task B')
+
+    count = _run_timeout_with_conn(db_conn)
+    db_conn.commit()
+
+    assert count == 2
+    done = list_tasks_by_status(db_conn, 'done')
+    assert len(done) == 2
+
+
+def test_run_timeout_empty_db_returns_zero(db_conn):
+    count = _run_timeout_with_conn(db_conn)
+    assert count == 0
+
+
+def test_run_timeout_only_clears_printed_today(db_conn):
+    # A task printed yesterday should not be cleared
+    old_task = Task(title='Old task', status='printed')
+    create_task(db_conn, old_task)
+    db_conn.execute(
+        "UPDATE tasks SET status='printed', last_printed='2000-01-01T00:00:00' WHERE id=?",
+        (old_task.id,),
+    )
+    _insert_printed(db_conn, 'Today task')
+    db_conn.commit()
+
+    count = _run_timeout_with_conn(db_conn)
+    assert count == 1
+
+
+# ── run_send ──────────────────────────────────────────────────────────────────
+
+def test_run_send_no_tasks_does_not_call_sender(db_conn):
+    calls = []
+    run_send(_sender=calls.append, _conn=db_conn)
+    assert calls == []
+
+
+def test_run_send_calls_sender_with_printed_tasks(db_conn):
+    _insert_printed(db_conn, 'Alpha')
+    _insert_printed(db_conn, 'Beta')
+
+    received = []
+    run_send(_sender=received.append, _conn=db_conn)
+
+    assert len(received) == 1  # sender called once with the task list
+    tasks = received[0]
+    assert len(tasks) == 2
+    assert {t.title for t in tasks} == {'Alpha', 'Beta'}
