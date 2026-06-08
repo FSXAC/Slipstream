@@ -280,15 +280,17 @@ The user has brain-dumped everything on their mind. Extract every distinct, acti
 For each task return:
   "title"     — clean, imperative task title (short, actionable, ≤60 chars)
   "urgent"    — true if time-sensitive, has a near deadline, or is overdue; false otherwise
-  "important" — true if it has real consequences, meaningful value, or significant impact; false otherwise
+  "important" — true if it affects health, living environment, finances, relationships, work, or personal commitments; false otherwise
   "note"      — for non-important tasks only: one brief phrase (≤6 words) explaining why it can wait; null for important tasks
 
 Rules:
 - Extract every distinct task or obligation mentioned, no matter how small
 - Skip vague feelings or thoughts that aren't actionable (e.g. "I'm stressed about work")
 - De-duplicate: if the same thing is mentioned twice, list it once
-- Be honest about importance: trivial admin, low-stakes social noise, and pure procrastination are not important
-- Keep titles short and imperative ("Call dentist", "Submit report", "Pay credit card")
+- Important includes: home maintenance, cleaning, self-care, plant/pet care, errands, work tasks, finances — essentially anything real the person needs to do
+- Not important: pure entertainment browsing, low-stakes social media, idle curiosity with no follow-up
+- When in doubt, mark as important — it is better to over-capture than to drop a real obligation
+- Keep titles short and imperative ("Call dentist", "Declutter desk", "Take out trash")
 
 Return JSON only:
 {"tasks": [{"title": "...", "urgent": bool, "important": bool, "note": "...or null"}, ...]}

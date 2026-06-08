@@ -188,7 +188,7 @@ def _build_ramble_reply(
     elif n_saved == 1:
         lines.append("Just the one thing worth keeping:")
     else:
-        lines.append(f"Got it. Here's what matters \\({n_saved} things\\):")
+        lines.append(f"Got it. Here's what matters ({n_saved} things):")
 
     if saved:
         lines.append("")
@@ -208,9 +208,9 @@ def _build_ramble_reply(
 
     lines.append("")
     if n_saved > 0:
-        lines.append("You can let the rest go\\. The important things are in your backlog\\.")
+        lines.append("You can let the rest go. The important things are in your backlog.")
     else:
-        lines.append("You can let it all go\\.")
+        lines.append("You can let it all go.")
 
     return "\n".join(lines)
 
@@ -264,7 +264,7 @@ async def _add_ramble(update: Update, text: str) -> None:
         f"dropped {len(dropped_items)}"
     )
     reply = _build_ramble_reply(saved, dropped_items)
-    await update.message.reply_text(reply, parse_mode="MarkdownV2")
+    await update.message.reply_text(reply, parse_mode="Markdown")
 
 
 async def _print_ondemand(update: Update, text: str) -> None:
