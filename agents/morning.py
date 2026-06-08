@@ -274,9 +274,8 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     # 5. Print
     slips = [s for s, _, _ in all_slips]
     task_ids = [tid for _, tid, _ in all_slips]
-    qr_list = [t.title if tid else None for t, tid in zip(task_batch, [tid for _, tid, _ in task_slips])]
-    # QR only for tasks; habits/recurring/chains get None
-    full_qr = [None] * len(pre_allocated) + [t.title for t in task_batch]
+    # QR only for tasks (and only when a URL was saved); habits/recurring/chains get None
+    full_qr = [None] * len(pre_allocated) + [t.url for t in task_batch]
 
     ok = print_batch(
         slips,

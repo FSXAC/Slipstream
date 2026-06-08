@@ -148,30 +148,45 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 @authorized
 async def note_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     raw = update.message.text or ''
-    # Split on the first whitespace character to strip the /note command,
-    # then preserve everything after it (including newlines).
     parts = raw.split(None, 1)
     text = parts[1] if len(parts) > 1 else ''
     if not text:
         await update.message.reply_text(
-            "Usage: `/note your note text here`",
+            "Usage: `/note your note text here`\n"
+            "URLs are printed as QR codes: `/note https://example.com`",
             parse_mode="Markdown",
         )
         return
 
     from agents.formatter import render_note
     from agents.printer import check_reachable, print_slip
+    from agents.url_utils import extract_url, hostname as url_hostname
+
+    cleaned, url, had_multiple = extract_url(text)
+    if had_multiple:
+        await update.message.reply_text(
+            "Multiple URLs detected — only the first will be used as QR."
+        )
+
+    # Determine what text to render on the slip
+    if not cleaned and url:
+        # URL-only note: use hostname as the body label
+        body = url_hostname(url)
+    else:
+        body = cleaned or text  # fall back to original if extraction left nothing
 
     if not check_reachable():
         logger.error('note: printer not reachable')
         await update.message.reply_text("Printer not reachable — note not printed.")
         return
 
-    slip = render_note(text)
-    ok = print_slip(slip, print_type='note')
+    slip = render_note(body)
+    ok = print_slip(slip, print_type='note', qr_data=url)
     if ok:
-        logger.info(f'/note printed: {text!r}')
-        await update.message.reply_text(f"Printed: *{text}*", parse_mode="Markdown")
+        label = url_hostname(url) if (not cleaned and url) else body
+        url_note = f" + QR ({url_hostname(url)})" if url else ""
+        logger.info(f'/note printed: {body!r}{url_note}')
+        await update.message.reply_text(f"Printed: *{label}*{url_note}", parse_mode="Markdown")
     else:
         await update.message.reply_text("Print failed.")
 

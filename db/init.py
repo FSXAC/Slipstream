@@ -14,6 +14,11 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         "ALTER TABLE tasks ADD COLUMN energy_score INTEGER;\n"
         "ALTER TABLE tasks ADD COLUMN estimated_minutes INTEGER;",
     ),
+    (
+        2,
+        "Add url to tasks",
+        "ALTER TABLE tasks ADD COLUMN url TEXT;",
+    ),
 ]
 
 

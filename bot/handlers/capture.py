@@ -10,7 +10,8 @@ from agents.triage import check_duplicate, decompose_task, extract_from_ramble, 
 from bot.security import authorized
 from db.init import get_connection
 from db.models import Task
-from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, update_task_constraints, update_task_due_date, update_task_energy, update_task_priority, update_task_status, update_task_title
+from agents.url_utils import extract_url
+from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, update_task_constraints, update_task_due_date, update_task_energy, update_task_priority, update_task_status, update_task_title, update_task_url
 
 SHOPPING_PREFIX = "buy:"
 IMPULSE_PREFIX = "i:"
@@ -40,6 +41,13 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
     # If the stripped remainder is itself a buy:/i: prefix, honour that instead.
     breakdown_requested = text.lower().startswith(BREAKDOWN_PREFIX)
     raw_title = text[len(BREAKDOWN_PREFIX):].strip() if breakdown_requested else text
+
+    # Extract URL before any AI work — strip it from the title, save separately.
+    raw_title, task_url, had_multiple_urls = extract_url(raw_title)
+    if had_multiple_urls:
+        await update.message.reply_text(
+            "Multiple URLs detected — only the first will be attached to this task.",
+        )
 
     if breakdown_requested:
         if raw_title.lower().startswith(SHOPPING_PREFIX):
@@ -90,6 +98,9 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
                 update_task_due_date(conn, task.id, datetime(due_date.year, due_date.month, due_date.day))
             if inline_constraint is not None:
                 update_task_constraints(conn, task.id, inline_constraint)
+
+            if task_url is not None:
+                update_task_url(conn, task.id, task_url)
 
             if subtask_titles:
                 update_task_status(conn, task.id, "cancelled")
@@ -163,9 +174,10 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
         "\n⚠️ weekdays only" if inline_constraint and inline_constraint.get('type') == 'weekday_only' else
         ""
     )
+    url_str = f"\n🔗 link attached" if task_url else ""
     logger.info(f"Task captured: {task.id} — {clean_title!r} (energy={energy}{mins_str})")
     await update.message.reply_text(
-        f"Got it: *{clean_title}*\n{energy_str}{sched_str}{constraint_str}",
+        f"Got it: *{clean_title}*\n{energy_str}{sched_str}{constraint_str}{url_str}",
         parse_mode="Markdown",
     )
 

@@ -44,6 +44,7 @@ def _row_to_task(row: sqlite3.Row) -> Task:
         priority_score=d["priority_score"],
         energy_score=d.get("energy_score"),
         estimated_minutes=d.get("estimated_minutes"),
+        url=d.get("url"),
     )
 
 
@@ -54,15 +55,19 @@ def create_task(conn: sqlite3.Connection, task: Task) -> Task:
         """INSERT INTO tasks
            (id, title, description, status, print_type, parent_id, source,
             created_at, due_date, last_printed, carryover_count, constraints,
-            priority_score, energy_score, estimated_minutes)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            priority_score, energy_score, estimated_minutes, url)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (task.id, task.title, task.description, task.status, task.print_type,
          task.parent_id, task.source, _ts(task.created_at), _ts(task.due_date),
          _ts(task.last_printed), task.carryover_count,
          json.dumps(task.constraints) if task.constraints else None,
-         task.priority_score, task.energy_score, task.estimated_minutes),
+         task.priority_score, task.energy_score, task.estimated_minutes, task.url),
     )
     return task
+
+
+def update_task_url(conn: sqlite3.Connection, task_id: str, url: Optional[str]) -> None:
+    conn.execute("UPDATE tasks SET url = ? WHERE id = ?", (url, task_id))
 
 
 def update_task_energy(

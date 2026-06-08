@@ -26,6 +26,7 @@ class Task:
     priority_score: Optional[float] = None
     energy_score: Optional[int] = None       # 1–5, set by triage; None = treat as 3
     estimated_minutes: Optional[int] = None  # triage estimate; informational only
+    url: Optional[str] = None                # URL stripped from capture text; printed as QR
 
 
 @dataclass
