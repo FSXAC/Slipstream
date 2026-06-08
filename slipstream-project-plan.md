@@ -5,15 +5,17 @@
 
 ## Overview
 
-Slipstream is built in four phases, each independently usable and testable before
+Slipstream is built in phases, each independently usable and testable before
 moving to the next. The guiding principle: **get paper on the fridge as fast as
 possible**, then layer intelligence on top.
 
 ```
-Phase 1 — Foundation       SQLite + printer working, static slip output  ✅
-Phase 2 — Telegram Bot     Capture, carry-over, and config via bot       ✅
-Phase 3 — Intelligence     Triage agent, decomposition, constraint lookup ✅
-Phase 4 — Habits & Stacks  Quota tracking, habit stacking, pace nudges   ✅
+Phase 1 — Foundation          SQLite + printer working, static slip output  ✅
+Phase 2 — Telegram Bot        Capture, carry-over, and config via bot       ✅
+Phase 3 — Intelligence        Triage agent, decomposition, constraint lookup ✅
+Phase 4 — Habits & Stacks     Quota tracking, habit stacking, pace nudges   ✅
+Phase 5 — Task Management     /task command, priority control via NL        ✅
+Phase 6 — Habit Stages        Developing/maintaining stages, maintenance block
 ```
 
 Each phase has a clear "done" definition and a smoke test so you know when to
@@ -447,6 +449,83 @@ Telegram message
 
 ---
 
+## Phase 6 — Habit Stages (Developing / Maintaining)
+**Goal: enforce focus on habit formation while keeping established habits on paper.**
+
+Habit science says build one habit at a time. This phase adds a two-stage model:
+- **Developing** (≤ 3 active at once): dedicated slip per habit, full progress bar, maximum emphasis
+- **Maintaining** (unlimited): all habits on one shared "maintenance block" slip, compact checklist rows
+
+### 6.1 Schema & Migration
+
+- [ ] Add migration 3: `ALTER TABLE habits ADD COLUMN stage TEXT NOT NULL DEFAULT 'developing'`
+- [ ] Add migration 4: `ALTER TABLE habits ADD COLUMN consecutive_windows INTEGER NOT NULL DEFAULT 0`
+- [ ] Add migration 5: `ALTER TABLE habits ADD COLUMN promoted_at TEXT`
+- [ ] Update `db/models.py` — add `stage`, `consecutive_windows`, `promoted_at` fields to `Habit`
+- [ ] Update `db/queries.py` — `update_habit_stage`, `increment_habit_streak`, `reset_habit_streak`
+
+### 6.2 Formatter — Maintenance Block
+
+- [ ] `render_maintenance_block(habits, stacks, today)` — one 42-char slip for all maintaining items:
+  - Standalone maintaining habit → `○ Habit name`
+  - All-maintaining stack → `○ Habit A → Habit B` (arrow preserved as cue)
+  - Habits/stacks whose quota is already met this window are omitted
+- [ ] Update `render_chain` to handle **mixed stacks** (developing + maintaining members):
+  - Developing member → full progress bar line (existing behaviour)
+  - Maintaining member → `○ Name` (checkbox only, no progress bar)
+- [ ] All formatter changes must hold the 42-char line invariant
+
+### 6.3 Morning Agent — Stage-Aware Assembly
+
+- [ ] Separate habits into developing and maintaining before assembly
+- [ ] Developing habits (standalone) → full habit slip each (existing behaviour)
+- [ ] Mixed stacks (any developing member) → full chain slip (mixed format from 6.2)
+  - Maintaining member within a mixed stack is omitted from the maintenance block
+- [ ] All-maintaining stacks + standalone maintaining habits → one `render_maintenance_block` slip
+  - Energy cost: **1 pt** for the entire block (vs 3 per developing habit)
+  - If no maintaining habits are due today, no block slip is generated
+- [ ] Update `_build_standalone_habits` and `_build_chains` to respect stage
+
+### 6.4 Habit Limit Enforcement (Bot)
+
+- [ ] `bot/handlers/habits.py`: when adding a new developing habit, check count of active developing habits
+- [ ] If already at `HABIT_MAX_DEVELOPING` (3), bot replies:
+  *"You already have 3 habits in development (A, B, C). Graduate one or add this as maintaining instead?"*
+- [ ] Offer inline buttons: `[Graduate A]`, `[Graduate B]`, `[Graduate C]`, `[Add as maintaining]`
+- [ ] `/habit graduate [name]` — manual promotion; confirmation reply with summary of what changes
+
+### 6.5 Auto-Promotion (Evening Agent)
+
+- [ ] After each quota window closes (Monday for weekly, 1st for monthly), for each active habit:
+  - If quota was met this window: `consecutive_windows += 1`
+  - If quota was missed: `consecutive_windows = 0`
+- [ ] When `consecutive_windows >= HABIT_PROMOTION_THRESHOLD` (default 8):
+  - Set `stage = 'maintaining'`, record `promoted_at`, reset streak counter
+  - Send Telegram notification: *"Meditate has been consistent for 8 weeks — promoted to maintaining. You now have a slot open to develop a new habit."*
+- [ ] Add `HABIT_MAX_DEVELOPING = 3` and `HABIT_PROMOTION_THRESHOLD = 8` to `config/settings.py`
+
+### 6.6 /habit List Update
+
+- [ ] `/habit` command shows stage alongside each habit:
+  - Developing: `🌱 Meditate  3×/week  [X X -]  on pace`
+  - Maintaining: `✓ Cold shower  5×/week  maintaining (12 weeks)`
+- [ ] Stage summary line at top: *"2 developing · 3 maintaining"*
+
+### 6.7 Tests
+
+- [ ] `test_formatter.py`: maintenance block renders correctly; mixed chain renders correctly; width invariant holds
+- [ ] `test_habit_tracker.py`: auto-promotion threshold logic; streak increment/reset; window close detection
+- [ ] `test_morning.py`: maintaining habits aggregated into one slip; mixed stack uses chain slip not block; energy cost of block = 1
+- [ ] `test_habits.py`: 3-habit developing limit enforced; `/habit graduate` promotes correctly
+
+### Phase 6 Smoke Test
+> Add a 4th developing habit via Telegram — bot prompts to graduate or add as maintaining.
+> After 8 consecutive quota-met weeks, Telegram notification announces promotion.
+> Morning print: developing habits on dedicated slips; all maintaining habits on one compact block.
+> Mixed stack prints as full chain slip with progress bar for developing, checkbox for maintaining.
+
+---
+
 ## Cross-Cutting Concerns
 
 ### Error Handling & Resilience
@@ -563,6 +642,8 @@ Telegram message
 | 2 — Telegram Bot | Tasks captured via phone print next morning. Evening carry-over works. |
 | 3 — Intelligence | "Clean the apartment" decomposes correctly. Weekend calls defer. Stale tasks surface. |
 | 4 — Habits & Stacks | Habits configured via bot. Chains print as single slips. Weekly digest arrives. |
+| 5 — Task Management | ✅ `/task urgent/boost/snooze/due/cancel/rename/info` all work via NL. |
+| 6 — Habit Stages | 3-developing cap enforced. Auto-promotion fires at 8 weeks. Maintaining habits share one slip. |
 
 ---
 
