@@ -28,11 +28,11 @@ No AI, no Telegram. Just the core loop.
 
 ### 1.1 Hardware Setup
 - [x] Purchase thermal receipt printer — Rongta RP820 with autocutter
-- [ ] Assign static IP to Rongta RP820 on home router (reserve by MAC address) (Deferred until ether is setup, currently testing over USB)
-- [ ] Confirm printer is reachable at static IP from mac mini (`ping <printer-ip>`) (Deferred)
-- [ ] Install `python-escpos` and confirm TCP connection on port 9100 (Done, network connection deferred)
-- [x] Print a test page via `python-escpos` Network driver
-- [ ] Measure printable width in characters at target font size
+- [ ] Assign static IP to Rongta RP820 on home router (reserve by MAC address) _(deferred — no Ethernet switch yet)_
+- [ ] Confirm printer is reachable at static IP from mac mini (`ping <printer-ip>`) _(deferred)_
+- [ ] Install `python-escpos` and confirm TCP connection on port 9100 _(network deferred; USB working)_
+- [x] Print a test page via `python-escpos` USB driver
+- [x] Measure printable width in characters at target font size — confirmed 42 chars at 80mm
 - [x] Test autocutter trigger via ESC/POS `cut()` command
 
 ### 1.2 Mac Mini Setup (Daily Driver + Server)
@@ -59,9 +59,9 @@ No AI, no Telegram. Just the core loop.
 - [x] Write `db/init.py` — initialises DB if not present, runs migrations
 - [x] Write `db/models.py` — typed data classes for each table
 - [x] Write `db/queries.py` — CRUD helpers for all entities (48 tests passing)
-- [ ] **Migration:** add `energy_score` and `estimated_minutes` columns to existing `tasks` table
+- [x] **Migration:** add `energy_score` and `estimated_minutes` columns to existing `tasks` table
       (Phase 3 triage will populate these; Phase 1 can leave them NULL)
-- [ ] Seed DB with 3–5 hardcoded test tasks for formatter/printer smoke test
+- [x] Seed DB with 3–5 hardcoded test tasks for formatter/printer smoke test (`db/init.py::seed_test_data`)
 
 **Tests:** ✓ All passing (74 tests across `tests/`)
 - [x] Insert a task, read it back, update status, delete it
@@ -120,16 +120,16 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
 - [x] `task_ids` paired correctly with log entries
 - [x] Formatter + printer integration round-trip with `DummyPrinter`
 
-### 1.6 launchd Scheduling
-- [ ] Write `com.slipstream.morning.plist` — triggers morning agent at 7am daily
-- [ ] Write `com.slipstream.evening.plist` — triggers evening agent at 9pm daily
-- [ ] Install both plists to `~/Library/LaunchAgents/`
-- [ ] Confirm agents run on schedule via `launchctl`
-- [ ] Add logging to `/tmp/slipstream-morning.log` and `/tmp/slipstream-evening.log`
+### 1.6 launchd Scheduling ✅ Plists written — install step requires user action
+- [x] Write `launchd/com.slipstream.morning.plist` — triggers `morning_static.py` at 7am daily
+- [x] Write `launchd/com.slipstream.evening.plist` — triggers `evening.py` at 9pm (stub until Phase 2.5)
+- [ ] Install both plists to `~/Library/LaunchAgents/` _(user action required)_
+- [ ] Confirm agents run on schedule via `launchctl` _(user action required)_
+- [x] Add logging to `/tmp/slipstream-morning.log` and `/tmp/slipstream-evening.log`
 
 **Tests:**
-- [ ] Manually trigger morning agent via launchctl and confirm print
-- [ ] Confirm agent survives mac mini restart
+- [ ] Manually trigger morning agent via `launchctl start com.slipstream.morning` and confirm print _(user action)_
+- [ ] Confirm agent survives mac mini restart _(user action)_
 - [ ] Confirm logs capture output and errors
 
 ### Phase 1 Smoke Test
