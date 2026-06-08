@@ -3,7 +3,7 @@ from __future__ import annotations
 import socket
 import sqlite3
 from datetime import datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from loguru import logger
 
@@ -16,6 +16,9 @@ from config.settings import (
 )
 from db.models import PrintLog
 from db.queries import log_print
+
+if TYPE_CHECKING:
+    from db.models import Task
 
 
 def _connect():
@@ -57,6 +60,7 @@ def _print_qr(p, qr_data: str) -> None:
     try:
         p.set(align='left')
         p.qr(qr_data, native=True, size=2)
+        p.text('\n')
     except Exception as exc:
         logger.warning(f'QR print skipped: {exc}')
 
@@ -152,3 +156,51 @@ def print_batch(
     finally:
         if opened:
             _close(p)
+
+
+# ── Task-level API ────────────────────────────────────────────────────────────
+
+def print_task(
+    task: 'Task',
+    print_type: str = 'morning',
+    conn: Optional[sqlite3.Connection] = None,
+    *,
+    _printer=None,
+) -> bool:
+    """Format a Task as a oneoff slip and print it.
+
+    High-level convenience wrapper — callers pass a Task object directly
+    without touching the formatter or managing QR data.
+    """
+    from agents.formatter import render_oneoff
+    slip = render_oneoff(task)
+    return print_slip(
+        slip,
+        print_type=print_type,
+        task_id=task.id,
+        conn=conn,
+        qr_data=task.title,
+        _printer=_printer,
+    )
+
+
+def print_tasks(
+    tasks: list['Task'],
+    print_type: str = 'morning',
+    conn: Optional[sqlite3.Connection] = None,
+    *,
+    _printer=None,
+) -> bool:
+    """Format a list of Tasks as oneoff slips and print them in one connection."""
+    from agents.formatter import render_oneoff
+    slips = [render_oneoff(t) for t in tasks]
+    task_ids = [t.id for t in tasks]
+    qr_data_list = [t.title for t in tasks]
+    return print_batch(
+        slips,
+        print_type=print_type,
+        task_ids=task_ids,
+        conn=conn,
+        qr_data_list=qr_data_list,
+        _printer=_printer,
+    )

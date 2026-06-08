@@ -186,19 +186,18 @@ class TestTitleLines:
     def test_short_title_single_line(self):
         lines = _title_lines('Short title')
         assert len(lines) == 1
-        assert lines[0].startswith('[ ] ')
+        assert lines[0] == 'Short title'
 
     def test_exact_fit_single_line(self):
-        # budget = SLIP_WIDTH - 4 (prefix) = 38 chars
-        text = 'a' * 38
+        # budget = SLIP_WIDTH (no prefix)
+        text = 'a' * SLIP_WIDTH
         lines = _title_lines(text)
         assert len(lines) == 1
 
     def test_long_title_wraps(self):
-        long_title = 'This is a very long title that needs to wrap onto a second line here'
+        long_title = 'This is a very long title that needs to wrap onto a second line here today'
         lines = _title_lines(long_title)
         assert len(lines) == 2
-        assert lines[1].startswith('    ')
 
     def test_single_long_word_hard_truncates(self):
         lines = _title_lines('a' * 50)
@@ -264,8 +263,8 @@ class TestRenderOneoff:
         slip = render_oneoff(Task(title='T'), today=TODAY)
         assert slip.split('\n')[0].startswith('-- TASK')
 
-    def test_checkbox_present(self):
-        assert '[ ]' in render_oneoff(Task(title='T'), today=TODAY)
+    def test_no_checkbox(self):
+        assert '[ ]' not in render_oneoff(Task(title='T'), today=TODAY)
 
     def test_with_time_and_energy(self):
         task = Task(title='Test task', estimated_minutes=30, energy_score=3)
@@ -428,11 +427,16 @@ class TestRenderChain:
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         assert_valid_slip(render_chain(stack, two_habits, today=TODAY))
 
-    def test_first_has_checkbox(self, two_habits):
+    def test_first_has_no_checkbox(self, two_habits):
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         slip = render_chain(stack, two_habits, today=TODAY)
-        body_lines = [ln for ln in slip.split('\n')[1:] if '[ ]' in ln or '[+]' in ln]
-        assert body_lines[0].startswith('[ ]')
+        body_lines = slip.split('\n')[1:]
+        assert body_lines[0].startswith('MORNING RUN')
+
+    def test_subsequent_no_checkbox_just_chain_marker(self, two_habits):
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_chain(stack, two_habits, today=TODAY)
+        assert '[ ]' not in slip
 
     def test_subsequent_have_chain_marker(self):
         habits = [
@@ -506,8 +510,8 @@ class TestRenderOndemand:
     def test_label_is_if_time(self):
         assert 'IF TIME' in render_ondemand(Task(title='T'), today=TODAY)
 
-    def test_checkbox_present(self):
-        assert '[ ]' in render_ondemand(Task(title='T'), today=TODAY)
+    def test_no_checkbox(self):
+        assert '[ ]' not in render_ondemand(Task(title='T'), today=TODAY)
 
     def test_energy_format(self):
         slip = render_ondemand(Task(title='T', energy_score=2, estimated_minutes=15), today=TODAY)

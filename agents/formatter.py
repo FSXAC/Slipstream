@@ -80,8 +80,8 @@ def _habit_slots(completed: int, days_left: int) -> str:
     return _spread(slots_str, right)
 
 
-def _title_lines(text: str, prefix: str = '[ ] ') -> list[str]:
-    """1–2 content strings for a title with checkbox prefix.
+def _title_lines(text: str, prefix: str = '') -> list[str]:
+    """1–2 content strings for a title, with optional prefix.
 
     Budget is SLIP_WIDTH minus prefix width. Wraps on last word boundary
     that fits; hard-truncates if no boundary exists.
@@ -207,7 +207,7 @@ def render_chain(
         today = date.today()
     body: list[str] = []
     for i, habit in enumerate(habits):
-        prefix = '[ ] ' if i == 0 else '[+] '
+        prefix = '' if i == 0 else '[+] '
         for content in _title_lines(habit.prints_as, prefix=prefix):
             body.append(content)
     return _slip('CHAIN', today, body)
@@ -248,6 +248,6 @@ def render_shopping(items: list[ShoppingItem], today: Optional[date] = None) -> 
         body.append('    (nothing on list)')
     else:
         for item in items:
-            for content in _title_lines(item.title):
+            for content in _title_lines(item.title, prefix='[ ] '):
                 body.append(content)
     return _slip('SHOPPING', today, body)
