@@ -111,23 +111,28 @@ def _run_with_conn(conn, *, _printer=None) -> bool:
 def run() -> None:
     setup('morning')
 
-    if not check_reachable():
-        logger.error('morning: printer not reachable — aborting')
-        sys.exit(1)
-
     conn = get_connection(DB_PATH)
+    ok = False
     try:
+        if not check_reachable():
+            logger.error('morning: printer not reachable')
+            from agents.notify import notify_failure
+            notify_failure([], 'morning', conn)
+            conn.commit()
+            sys.exit(1)
+
         ok = _run_with_conn(conn)
+        if not ok:
+            from agents.notify import notify_failure
+            notify_failure([], 'morning', conn)
         conn.commit()
     except Exception as exc:
         logger.exception(f'morning: unexpected error: {exc}')
         conn.rollback()
-        ok = False
     finally:
         conn.close()
 
     if not ok:
-        logger.error('morning: batch failed')
         sys.exit(1)
 
     logger.info('morning: done')

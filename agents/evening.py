@@ -93,11 +93,15 @@ def run_send(*, _sender: Optional[Callable[[list[Task]], None]] = None, _conn=No
 
 
 def _run_timeout_with_conn(conn) -> int:
-    """Mark all still-printed tasks as done. Returns count cleared."""
+    """Mark all still-printed tasks done/dropped. Returns count cleared.
+
+    on_demand tasks → 'dropped' (user ignored them); morning tasks → 'done'.
+    """
     tasks = get_printed_today(conn)
     for task in tasks:
         if task.id:
-            update_task_status(conn, task.id, 'done')
+            final = 'dropped' if task.print_type == 'on_demand' else 'done'
+            update_task_status(conn, task.id, final)
     return len(tasks)
 
 

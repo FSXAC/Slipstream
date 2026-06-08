@@ -21,11 +21,15 @@ def _done(conn: sqlite3.Connection, task_id: str) -> None:
 
 
 def _done_all(conn: sqlite3.Connection) -> int:
-    """Mark all currently-printed tasks as done. Returns count."""
+    """Mark all currently-printed tasks done/dropped. Returns count.
+
+    on_demand tasks → 'dropped'; morning tasks → 'done'.
+    """
     tasks = get_printed_today(conn)
     for task in tasks:
         if task.id:
-            update_task_status(conn, task.id, 'done')
+            final = 'dropped' if task.print_type == 'on_demand' else 'done'
+            update_task_status(conn, task.id, final)
     return len(tasks)
 
 

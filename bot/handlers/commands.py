@@ -2,7 +2,7 @@
 from datetime import date
 
 from loguru import logger
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.security import authorized
@@ -77,7 +77,10 @@ async def shopping_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     for item in items:
         lines.append(f"○ {item.title}")
 
-    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("🖨 Print & clear", callback_data="shop_print"),
+    ]])
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown", reply_markup=kb)
 
 
 @authorized
@@ -92,8 +95,10 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/help — show this message\n\n"
         "*Capture*\n"
         "Send any message to add a task to your backlog.\n"
-        "Prefix with `shopping:` to add to your shopping list.\n\n"
+        "Prefix with `shopping:` to add to your shopping list.\n"
+        "Prefix with `print:` to immediately print an IF TIME slip.\n\n"
         "_Example:_ `Call the dentist`\n"
-        "_Example:_ `shopping: oat milk`"
+        "_Example:_ `shopping: oat milk`\n"
+        "_Example:_ `print: model kit session`"
     )
     await update.message.reply_text(text, parse_mode="Markdown")

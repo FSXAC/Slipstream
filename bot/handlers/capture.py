@@ -12,6 +12,7 @@ from db.models import Task
 from db.queries import add_shopping_item, create_task, update_task_energy, update_task_status
 
 SHOPPING_PREFIX = "shopping:"
+PRINT_PREFIX = "print:"
 
 
 @authorized
@@ -20,6 +21,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
     if text.lower().startswith(SHOPPING_PREFIX):
         await _add_shopping(update, text[len(SHOPPING_PREFIX):].strip())
+    elif text.lower().startswith(PRINT_PREFIX):
+        await _print_ondemand(update, text[len(PRINT_PREFIX):].strip())
     else:
         await _add_task(update, text)
 
@@ -75,6 +78,38 @@ async def _add_task(update: Update, text: str) -> None:
             f"Got it: *{task.title}*\n{energy_str}",
             parse_mode="Markdown",
         )
+
+
+async def _print_ondemand(update: Update, text: str) -> None:
+    if not text:
+        await update.message.reply_text("What task should I print?")
+        return
+
+    from agents.ondemand import print_ondemand
+    from agents.printer import check_reachable
+
+    if not check_reachable():
+        logger.error('capture: on-demand print — printer not reachable')
+        await update.message.reply_text(
+            "Printer not reachable. Task not saved — try again when the printer is connected."
+        )
+        return
+
+    conn = get_connection()
+    try:
+        ok, task = print_ondemand(text, conn)
+        conn.commit()
+    finally:
+        conn.close()
+
+    if ok:
+        logger.info(f"On-demand print: {task.id} — {task.title!r}")
+        await update.message.reply_text(
+            f"🖨 Printed: *{task.title}*",
+            parse_mode="Markdown",
+        )
+    else:
+        await update.message.reply_text("Print failed — task saved but slip did not come out.")
 
 
 async def _add_shopping(update: Update, text: str) -> None:

@@ -466,5 +466,14 @@ def mark_purchased(conn: sqlite3.Connection, item_id: str) -> None:
     )
 
 
+def mark_all_purchased(conn: sqlite3.Connection) -> int:
+    """Mark every unpurchased item as purchased. Returns count updated."""
+    cursor = conn.execute(
+        "UPDATE shopping_items SET purchased_at = ? WHERE purchased_at IS NULL",
+        (_ts(datetime.now()),),
+    )
+    return cursor.rowcount
+
+
 def delete_shopping_item(conn: sqlite3.Connection, item_id: str) -> None:
     conn.execute("DELETE FROM shopping_items WHERE id = ?", (item_id,))

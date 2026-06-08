@@ -11,7 +11,7 @@ from loguru import logger
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from bot.handlers import capture, commands, carryover
+from bot.handlers import capture, carryover, commands, shopping
 from bot.security import ALLOWED_IDS
 from config.log_setup import setup
 from db.init import init_db
@@ -45,6 +45,9 @@ def main() -> None:
     app.add_handler(CommandHandler("list", commands.list_tasks))
     app.add_handler(CommandHandler("shop", commands.shopping_list))
     app.add_handler(CommandHandler("help", commands.help_cmd))
+
+    # Shopping print button (must be before the carryover catch-all)
+    app.add_handler(CallbackQueryHandler(shopping.handle, pattern='^shop_print$'))
 
     # Carry-over inline keyboard callbacks (evening check-in)
     app.add_handler(CallbackQueryHandler(carryover.handle))
