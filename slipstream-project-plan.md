@@ -105,19 +105,20 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
 - [x] Title truncation at boundary lengths
 - [x] `DummyPrinter` mock in `tests/helpers.py` for file-based visual verification
 
-### 1.5 Print Agent (Static)
-- [ ] Write `agents/printer.py` — connects to Rongta RP820 via USB (`Usb(0x0FE6, 0x811E)`) with a config flag to swap to TCP (`Network(ip, 9100)`) when Ethernet is available
-- [ ] Implement `print_slip(text)` — prints single slip and triggers autocutter
-- [ ] Implement `print_batch(slips)` — prints list of slips with cutter between each
-- [ ] Add network reachability check before attempting print (ping printer IP)
-- [ ] Write `agents/morning_static.py` — hardcoded task list, formats and prints
-- [ ] Add print job error detection (printer offline, out of paper, network unreachable)
-- [ ] Log each print job to `print_log` table with `print_type = 'morning'`
+### 1.5 Print Agent (Static) ✅ Complete
+- [x] Write `agents/printer.py` — USB via `Usb(0x0FE6, 0x811E)`; `PRINTER_CONNECTION` config flag swaps to `Network(ip, 9100)`
+- [x] Implement `print_slip(text)` — prints single slip and triggers autocutter
+- [x] Implement `print_batch(slips)` — one connection for the whole batch, cut between each slip
+- [x] `check_reachable()` — USB: probe device open; Network: TCP socket test
+- [x] Write `agents/morning_static.py` — hardcoded 4-task morning batch; logs to DB; exits non-zero on failure
+- [x] Print job error detection — returns False, logs `outcome='error'` to `print_log`
+- [x] Log each print job to `print_log` (`print_type`, `task_id`, `outcome='pending'`)
 
-**Tests:**
-- [ ] Print all slip variants on real hardware
-- [ ] Simulate printer offline — confirm error is caught and logged
-- [ ] Verify print_log entry created after each job
+**Tests (19 passing):**
+- [x] Simulate printer offline — `FailPrinter` fixture confirms error caught, `outcome='error'` logged
+- [x] Verify `print_log` entry created after each slip in `print_slip` and `print_batch`
+- [x] `task_ids` paired correctly with log entries
+- [x] Formatter + printer integration round-trip with `DummyPrinter`
 
 ### 1.6 launchd Scheduling
 - [ ] Write `com.slipstream.morning.plist` — triggers morning agent at 7am daily

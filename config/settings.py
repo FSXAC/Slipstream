@@ -18,7 +18,10 @@ STALE_TASK_DAYS = 14
 MAX_STACK_LENGTH = 3
 
 # Printer
-PRINTER_IP = ""  # set via .env: PRINTER_IP
+PRINTER_CONNECTION = "usb"   # "usb" or "network" — swap when Ethernet available
+USB_VENDOR_ID = 0x0FE6
+USB_PROD_ID   = 0x811E
+PRINTER_IP = ""  # set via .env: PRINTER_IP (network mode only)
 PRINTER_PORT = 9100
 SLIP_WIDTH = 42        # characters at 80mm thermal font
 INTERIOR_WIDTH = 40    # SLIP_WIDTH - 2 (inside the │ borders)
