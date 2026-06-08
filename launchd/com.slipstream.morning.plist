@@ -8,7 +8,7 @@
     <key>ProgramArguments</key>
     <array>
         <string>/Users/muchenhe/Dev/Slipstream/.venv/bin/python3</string>
-        <string>/Users/muchenhe/Dev/Slipstream/agents/morning_static.py</string>
+        <string>/Users/muchenhe/Dev/Slipstream/agents/morning.py</string>
     </array>
 
     <key>StartCalendarInterval</key>

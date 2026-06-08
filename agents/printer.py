@@ -71,16 +71,20 @@ def check_reachable() -> bool:
             from escpos.printer import Usb
             p = Usb(USB_VENDOR_ID, USB_PROD_ID)
             _close(p)
+            logger.debug('printer reachable (USB)')
             return True
         except Exception:
+            logger.debug('printer not reachable (USB)')
             return False
     if not PRINTER_IP:
         return False
     try:
         s = socket.create_connection((PRINTER_IP, PRINTER_PORT), timeout=2)
         s.close()
+        logger.debug(f'printer reachable ({PRINTER_IP}:{PRINTER_PORT})')
         return True
     except OSError:
+        logger.debug(f'printer not reachable ({PRINTER_IP}:{PRINTER_PORT})')
         return False
 
 
@@ -108,6 +112,7 @@ def print_slip(
         p.text(text + '\n')
         p.cut()
         _log_entry(conn, task_id, text, print_type, 'pending')
+        logger.debug(f'print_slip ok task_id={task_id} type={print_type}')
         return True
     except Exception as exc:
         logger.error(f'print_slip failed: {exc}')
@@ -149,6 +154,7 @@ def print_batch(
             p.text(text + '\n')
             p.cut()
             _log_entry(conn, task_id, text, print_type, 'pending')
+        logger.info(f'print_batch ok: {len(slips)} slip(s) type={print_type}')
         return True
     except Exception as exc:
         logger.error(f'print_batch failed: {exc}')
@@ -172,6 +178,7 @@ def print_task(
     High-level convenience wrapper — callers pass a Task object directly
     without touching the formatter or managing QR data.
     """
+    logger.info(f'print_task: "{task.title}" type={print_type}')
     from agents.formatter import render_oneoff
     slip = render_oneoff(task)
     return print_slip(
@@ -192,6 +199,7 @@ def print_tasks(
     _printer=None,
 ) -> bool:
     """Format a list of Tasks as oneoff slips and print them in one connection."""
+    logger.info(f'print_tasks: {len(tasks)} task(s) type={print_type}')
     from agents.formatter import render_oneoff
     slips = [render_oneoff(t) for t in tasks]
     task_ids = [t.id for t in tasks]

@@ -15,10 +15,11 @@ load_dotenv()
 
 from loguru import logger
 
-logger.add('/tmp/slipstream-evening.log', rotation='7 days', level='INFO')
+from config.log_setup import setup
 
 
 def run() -> None:
+    setup('evening')
     logger.info('Evening agent: not yet implemented (Phase 2.5)')
 
 

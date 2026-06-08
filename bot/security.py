@@ -1,12 +1,13 @@
 """Bot security — allowlist enforcement.
 
 Every handler must be decorated with @authorized.
-Unauthorized senders are silently ignored — no reply, no log.
+Unauthorized senders are silently ignored — no reply.
 """
 import os
 from functools import wraps
 
 from dotenv import load_dotenv
+from loguru import logger
 from telegram import Update
 from telegram.ext import ContextTypes
 
@@ -36,6 +37,9 @@ def authorized(func):
     async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user = update.effective_user
         if user is None or user.id not in ALLOWED_IDS:
+            uid = user.id if user else None
+            uname = user.username if user else None
+            logger.warning(f'unauthorized access blocked: user_id={uid} username={uname}')
             return
         return await func(update, context)
     return wrapper

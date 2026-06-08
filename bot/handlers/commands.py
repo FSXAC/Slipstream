@@ -1,6 +1,7 @@
 """Bot command handlers — /ping, /list, /shop, /help."""
 from datetime import date
 
+from loguru import logger
 from telegram import Update
 from telegram.ext import ContextTypes
 
@@ -13,6 +14,7 @@ _LIST_LIMIT = 10
 
 @authorized
 async def ping(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.info(f'/ping user_id={update.effective_user.id}')
     await update.message.reply_text("pong 🏓")
 
 
@@ -24,6 +26,7 @@ async def list_tasks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     finally:
         conn.close()
 
+    logger.info(f'/list user_id={update.effective_user.id} results={len(tasks)}')
     if not tasks:
         await update.message.reply_text("Backlog is empty. Send me a task to add one.")
         return
@@ -61,6 +64,7 @@ async def shopping_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     finally:
         conn.close()
 
+    logger.info(f'/shop user_id={update.effective_user.id} results={len(items)}')
     if not items:
         await update.message.reply_text(
             "Shopping list is empty.\n"
@@ -78,6 +82,7 @@ async def shopping_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 @authorized
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.info(f'/help user_id={update.effective_user.id}')
     text = (
         "*Slipstream*\n\n"
         "*Commands*\n"

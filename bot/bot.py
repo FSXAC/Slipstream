@@ -13,6 +13,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 from bot.handlers import capture, commands
 from bot.security import ALLOWED_IDS
+from config.log_setup import setup
 from db.init import init_db
 
 load_dotenv()
@@ -30,6 +31,7 @@ def _check_env() -> str:
 
 
 def main() -> None:
+    setup('bot')
     token = _check_env()
 
     logger.info("Initialising database...")

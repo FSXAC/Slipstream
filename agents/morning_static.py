@@ -16,11 +16,10 @@ load_dotenv()
 from loguru import logger
 
 from agents.printer import check_reachable, print_tasks
+from config.log_setup import setup
 from config.settings import DB_PATH
 from db.init import get_connection
 from db.models import Task
-
-logger.add('/tmp/slipstream-morning.log', rotation='7 days', level='INFO')
 
 TASKS = [
     # Short, low energy — quick win to start the day
@@ -44,6 +43,7 @@ TASKS = [
 
 
 def run() -> None:
+    setup('morning')
     today = date.today()
 
     if not check_reachable():

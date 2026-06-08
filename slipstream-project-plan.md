@@ -181,31 +181,31 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [ ] Send 20 tasks — `/list` truncates cleanly
 - [ ] Confirm task titles are stored exactly as entered
 
-### 2.3 Siri Shortcut
+### ~~2.3 Siri Shortcut~~ (Feature not priority)
 - [ ] Create iOS Shortcut: prompt for text → POST to Telegram bot via HTTP action
 - [ ] Shortcut appears in Siri as "add task" or "slipstream"
 - [ ] Test shortcut sends message to bot and task lands in DB
 
 **Tests:**
-- [ ] "Hey Siri, add task" — dictate task — confirm it appears in backlog
-- [ ] Test shortcut while phone is locked
+- [ ] ~~"Hey Siri, add task" — dictate task — confirm it appears in backlog~~
+- [ ] ~~Test shortcut while phone is locked~~
 
 ### 2.4 Morning Agent (Live)
-- [ ] Update `agents/morning.py` to pull tasks from SQLite instead of hardcoded list
-- [ ] Select tasks by filling a **daily energy budget** (default 14 pts):
+- [x] Update `agents/morning.py` to pull tasks from SQLite instead of hardcoded list
+- [x] Select tasks by filling a **daily energy budget** (default 14 pts):
   - Fill from highest `priority_score` until budget is spent or `MAX_SLIPS` (8) is reached
   - Always include at least one task with `energy_score` ≤ 2
   - Never exceed two tasks with `energy_score` = 5
   - Tasks with NULL `energy_score` treated as 3 (medium)
 - [ ] Read calendar via iMCP to adjust budget — busy days reduce by up to 4 pts
-- [ ] Mark selected tasks as `printed` in DB, set `last_printed`
-- [ ] Log all selected tasks to `print_log`
+- [x] Mark selected tasks as `printed` in DB, set `last_printed`
+- [x] Log all selected tasks to `print_log`
 
 **Tests:**
-- [ ] Add 10 tasks of varied energy — confirm budget cap is respected
-- [ ] Add only high-energy tasks — confirm at least one low-energy task is pulled if available
-- [ ] Confirm `status` updates to `printed` after morning run
-- [ ] Confirm `print_log` has correct entries
+- [x] Add 10 tasks of varied energy — confirm budget cap is respected
+- [x] Add only high-energy tasks — confirm at least one low-energy task is pulled if available
+- [x] Confirm `status` updates to `printed` after morning run
+- [ ] Confirm `print_log` has correct entries (logged via `print_tasks` → `print_batch`)
 
 ### 2.5 Evening Agent & Carry-over
 - [ ] Write `agents/evening.py` (full implementation):

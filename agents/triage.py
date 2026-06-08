@@ -70,6 +70,8 @@ def score_energy(title: str, description: str = "") -> tuple[Optional[int], Opti
             raise ValueError(f"energy_score {score} out of 1-5 range")
 
         minutes = data.get("estimated_minutes")
+        mins_str = f"~{minutes}min" if minutes is not None else "?"
+        logger.info(f'triage.score_energy: "{title}" → E={score} {mins_str}')
         return score, int(minutes) if minutes is not None else None
 
     except Exception as exc:
@@ -98,13 +100,16 @@ def decompose_task(title: str, description: str = "") -> Optional[list[str]]:
         data = json.loads(match.group())
 
         if not data.get("decomposable"):
+            logger.info(f'triage.decompose_task: "{title}" → atomic')
             return None
 
         subtasks = data.get("subtasks", [])
         if not isinstance(subtasks, list) or not subtasks:
             return None
 
-        return [str(s).strip() for s in subtasks[:5]]
+        result = [str(s).strip() for s in subtasks[:5]]
+        logger.info(f'triage.decompose_task: "{title}" → {len(result)} subtasks')
+        return result
 
     except Exception as exc:
         logger.warning(f"triage.decompose_task failed ({exc!r}); treating as atomic")

@@ -392,6 +392,19 @@ def log_print(conn: sqlite3.Connection, entry: PrintLog) -> PrintLog:
     return entry
 
 
+def get_printed_today(conn: sqlite3.Connection) -> list[Task]:
+    """Tasks with status='printed' that were last_printed today."""
+    today = datetime.now().date().isoformat()
+    rows = conn.execute(
+        """SELECT * FROM tasks
+           WHERE status = 'printed'
+             AND date(last_printed) = ?
+           ORDER BY last_printed""",
+        (today,),
+    ).fetchall()
+    return [_row_to_task(r) for r in rows]
+
+
 def get_todays_prints(conn: sqlite3.Connection) -> list[PrintLog]:
     today = datetime.now().date().isoformat()
     rows = conn.execute(

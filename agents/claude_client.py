@@ -1,4 +1,5 @@
 """Thin Anthropic SDK wrapper with prompt caching and token usage logging."""
+import time
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -46,14 +47,17 @@ def call(
     if system:
         kwargs["system"] = system
 
+    logger.debug(f"claude [{model}] calling (max_tokens={max_tokens})")
+    t0 = time.monotonic()
     response = client.messages.create(**kwargs)
+    elapsed = time.monotonic() - t0
 
     usage = response.usage
     cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
     cache_write = getattr(usage, "cache_creation_input_tokens", 0) or 0
     cache_info = f" cache_read={cache_read} cache_write={cache_write}" if (cache_read or cache_write) else ""
     logger.info(
-        f"claude [{model}] in={usage.input_tokens} out={usage.output_tokens}{cache_info}"
+        f"claude [{model}] in={usage.input_tokens} out={usage.output_tokens}{cache_info} elapsed={elapsed:.2f}s"
     )
 
     return response.content[0].text
