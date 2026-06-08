@@ -11,9 +11,9 @@ possible**, then layer intelligence on top.
 
 ```
 Phase 1 — Foundation       SQLite + printer working, static slip output  ✅
-Phase 2 — Telegram Bot     Capture, carry-over, and config via bot
-Phase 3 — Intelligence     Triage agent, decomposition, constraint lookup
-Phase 4 — Habits & Stacks  Quota tracking, habit stacking, pace nudges
+Phase 2 — Telegram Bot     Capture, carry-over, and config via bot       ✅
+Phase 3 — Intelligence     Triage agent, decomposition, constraint lookup ✅
+Phase 4 — Habits & Stacks  Quota tracking, habit stacking, pace nudges   ✅
 ```
 
 Each phase has a clear "done" definition and a smoke test so you know when to
@@ -147,7 +147,7 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
 
 ---
 
-## Phase 2 — Telegram Bot
+## Phase 2 — Telegram Bot ✅ Complete
 **Goal: capture tasks via Telegram, carry-over via inline buttons.**
 Replace hardcoded task list with live SQLite data. Add the evening loop.
 
@@ -266,7 +266,7 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 
 ---
 
-## Phase 3 — Intelligence Layer (Triage Agent)
+## Phase 3 — Intelligence Layer (Triage Agent) ✅ Complete
 **Goal: Claude API does the heavy lifting. Loose input becomes structured output.**
 
 ### Architecture note — how triage fits together
@@ -377,7 +377,7 @@ Telegram message
 
 ---
 
-## Phase 4 — Habits & Stacks
+## Phase 4 — Habits & Stacks ✅ Complete
 **Goal: quota-based habits and habit chaining print as coherent daily chains.**
 
 ### 4.1 Habit Config (Bot Interface)
