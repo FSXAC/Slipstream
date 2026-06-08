@@ -101,4 +101,9 @@ def should_print_today(
     if habit.preferred_days:
         return today_abbr in habit.preferred_days
 
+    # No explicit schedule: suppress when on or ahead of pace so quota
+    # is spread across the week rather than front-loaded.
+    if get_pace(conn, habit, _today) >= 1.0:
+        return False
+
     return True
