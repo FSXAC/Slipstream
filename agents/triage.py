@@ -82,15 +82,17 @@ def score_energy(title: str, description: str = "") -> tuple[Optional[int], Opti
 _DEDUP_SYSTEM = """\
 You are a task deduplication assistant for a personal productivity system.
 
-Given a new task and a list of existing backlog tasks (each prefixed with its ID), determine if the new task is semantically equivalent to any existing task.
+Given a new task and a list of existing backlog tasks (each prefixed with its ID), determine if the new task has the same intent as any existing task.
 
 If duplicate: return {"duplicate": true, "matching_id": "<id of the matching task>"}
 If no duplicate: return {"duplicate": false}
 
 Rules:
-- Only flag duplicate if the tasks represent the exact same action on the same object
-- Similar but different scope is NOT a duplicate ("clean kitchen" vs "clean bathroom")
+- Flag as duplicate if the tasks describe the same real-world action on the same target
+- Synonymous verbs count as the same action: book/schedule/arrange/set up, pay/settle/clear, buy/get/pick up/grab, call/phone/ring, clean/tidy/wash
+- Different phrasing with the same meaning IS a duplicate ("Pay Mastercard" and "Pay the Mastercard bill")
 - Different timing is NOT a duplicate ("call doctor today" vs "call doctor next week")
+- Different target is NOT a duplicate ("call dentist" vs "call doctor")
 - Respond with valid JSON only. No explanation, no markdown fences."""
 
 

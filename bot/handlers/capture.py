@@ -45,6 +45,13 @@ async def _add_task(update: Update, text: str) -> None:
     subtask_titles = await asyncio.to_thread(decompose_task, text)
     constraints = await asyncio.to_thread(detect_constraints, text)
 
+    # Score each subtask's energy concurrently before the DB write
+    subtask_scores: list[tuple] = []
+    if subtask_titles:
+        subtask_scores = list(await asyncio.gather(
+            *[asyncio.to_thread(score_energy, t) for t in subtask_titles]
+        ))
+
     conn = get_connection()
     try:
         with conn:
@@ -60,8 +67,11 @@ async def _add_task(update: Update, text: str) -> None:
                     Task(title=t, source="telegram", status="backlog", parent_id=task.id)
                     for t in subtask_titles
                 ]
-                for st in subtasks:
+                for i, st in enumerate(subtasks):
                     create_task(conn, st)
+                    e, m = subtask_scores[i] if i < len(subtask_scores) else (None, None)
+                    if e is not None:
+                        update_task_energy(conn, st.id, e, m)
     finally:
         conn.close()
 
