@@ -118,7 +118,11 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 @authorized
 async def note_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    text = ' '.join(context.args).strip() if context.args else ''
+    raw = update.message.text or ''
+    # Split on the first whitespace character to strip the /note command,
+    # then preserve everything after it (including newlines).
+    parts = raw.split(None, 1)
+    text = parts[1] if len(parts) > 1 else ''
     if not text:
         await update.message.reply_text(
             "Usage: `/note your note text here`",
