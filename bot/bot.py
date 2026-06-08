@@ -45,6 +45,7 @@ def main() -> None:
     app.add_handler(CommandHandler("list", commands.list_tasks))
     app.add_handler(CommandHandler("sl", commands.shopping_list))
     app.add_handler(CommandHandler("shoppinglist", commands.shopping_list))
+    app.add_handler(CommandHandler("note", commands.note_cmd))
     app.add_handler(CommandHandler("help", commands.help_cmd))
     app.add_handler(CommandHandler("version", commands.version))
 

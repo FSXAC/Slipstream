@@ -240,6 +240,19 @@ def render_ondemand(task: Task, today: Optional[date] = None) -> str:
     return _slip('IF TIME', today, body)
 
 
+def render_note(text: str, today: Optional[date] = None) -> str:
+    if today is None:
+        today = date.today()
+    body: list[str] = []
+    for word_run in text.split('\n'):
+        if not word_run.strip():
+            body.append('')
+            continue
+        for content in _title_lines(word_run):
+            body.append(content)
+    return _slip('NOTE', today, body)
+
+
 def render_shopping(items: list[ShoppingItem], today: Optional[date] = None) -> str:
     if today is None:
         today = date.today()

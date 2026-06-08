@@ -1,4 +1,4 @@
-"""Bot command handlers — /ping, /list, /shop, /help, /version."""
+"""Bot command handlers — /ping, /list, /sl, /note, /help, /version."""
 from datetime import date
 
 from loguru import logger
@@ -92,6 +92,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "*Commands*\n"
         "/list — show your backlog\n"
         "/sl — show shopping list \\(or /shoppinglist\\)\n"
+        "/note [text] — print a note slip immediately\n"
         "/ping — check the bot is alive\n"
         "/version — show the bot version\n"
         "/help — show this message\n\n"
@@ -113,6 +114,33 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "_Example:_ `breakdown: sort out finances`"
     )
     await update.message.reply_text(text, parse_mode="Markdown")
+
+
+@authorized
+async def note_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    text = ' '.join(context.args).strip() if context.args else ''
+    if not text:
+        await update.message.reply_text(
+            "Usage: `/note your note text here`",
+            parse_mode="Markdown",
+        )
+        return
+
+    from agents.formatter import render_note
+    from agents.printer import check_reachable, print_slip
+
+    if not check_reachable():
+        logger.error('note: printer not reachable')
+        await update.message.reply_text("Printer not reachable — note not printed.")
+        return
+
+    slip = render_note(text)
+    ok = print_slip(slip, print_type='note')
+    if ok:
+        logger.info(f'/note printed: {text!r}')
+        await update.message.reply_text(f"Printed: *{text}*", parse_mode="Markdown")
+    else:
+        await update.message.reply_text("Print failed.")
 
 
 @authorized
