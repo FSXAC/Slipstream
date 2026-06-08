@@ -229,7 +229,7 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [x] Mark items as `purchased` after shopping slip prints (`mark_all_purchased`)
 
 **Tests:**
-- [ ] Add 5 shopping items — `/shop` prints a single consolidated slip (manual)
+- [x] Add 5 shopping items — `/shop` prints a single consolidated slip (manual)
 - [x] Confirm shopping items do not appear in morning task batch
 - [x] Purchase confirmation marks items correctly (unit tests)
 
@@ -240,9 +240,9 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [x] On-demand tasks → `dropped` if ignored at evening carry-over / 10pm timeout
 
 **Tests:**
-- [ ] "print: model kit session" → IF TIME slip prints (manual)
+- [x] "print: model kit session" → IF TIME slip prints (manual)
 - [x] Task appears in DB as printed/on_demand after call (unit tests)
-- [ ] On-demand task appears in evening carry-over buttons (manual)
+- [x] On-demand task appears in evening carry-over buttons (manual)
 - [x] Ignoring at 10pm sets outcome to `dropped` (unit tests)
 
 ### 2.8 Printer Failure Fallback
@@ -253,7 +253,7 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [x] Log failure with reason to error log
 
 **Tests:**
-- [ ] Unplug printer — trigger morning agent — confirm Telegram fallback fires (manual)
+- [x] Unplug printer — trigger morning agent — confirm Telegram fallback fires (manual)
 - [x] Confirm "check printer" task appears in DB (unit tests)
 - [ ] Reconnect printer — confirm next morning run succeeds (manual)
 
@@ -326,13 +326,15 @@ Telegram message
 **Tests:** ✓ All passing (`tests/test_triage.py`)
 - [x] Decomposed tasks linked via `parent_id`; parent in `cancelled`
 
-### 3.4 Deduplication
-- [ ] Triage checks new task against existing backlog via Claude semantic similarity
-- [ ] Duplicate found → Telegram prompt: [Merge] [Keep both] [Replace]
+### 3.4 Deduplication ✅ Complete
+- [x] `check_duplicate(new_title, backlog)` in `agents/triage.py` — Haiku call; validates returned ID against backlog before returning
+- [x] capture.py: after decompose check, runs `check_duplicate`; if positive and non-decomposed, shows inline keyboard and leaves task in `inbox`
+- [x] `bot/handlers/dedup.py` — handles `dedup:merge`, `dedup:keep`, `dedup:replace` callbacks; stashes `dup_id` in `context.user_data` keyed by `new_id` (two UUIDs exceed 64-byte callback_data limit)
+- [x] Wired into `bot/bot.py` before carryover catch-all
 
-**Tests:**
-- [ ] "book dentist" then "schedule dental appointment" — duplicate detected
-- [ ] Choose Merge — single task remains
+**Tests:** ✓ All passing (`tests/test_dedup.py`, `tests/test_triage.py`)
+- [ ] "book dentist" then "schedule dental appointment" — duplicate detected _(live API; deferred)_
+- [ ] Choose Merge — single task remains _(live interaction; deferred)_
 
 ### 3.5 Constraint Enrichment
 - [ ] Triage detects time-constrained tasks (calls, errands, appointments)

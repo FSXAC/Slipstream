@@ -79,6 +79,63 @@ def score_energy(title: str, description: str = "") -> tuple[Optional[int], Opti
         return None, None
 
 
+_DEDUP_SYSTEM = """\
+You are a task deduplication assistant for a personal productivity system.
+
+Given a new task and a list of existing backlog tasks (each prefixed with its ID), determine if the new task is semantically equivalent to any existing task.
+
+If duplicate: return {"duplicate": true, "matching_id": "<id of the matching task>"}
+If no duplicate: return {"duplicate": false}
+
+Rules:
+- Only flag duplicate if the tasks represent the exact same action on the same object
+- Similar but different scope is NOT a duplicate ("clean kitchen" vs "clean bathroom")
+- Different timing is NOT a duplicate ("call doctor today" vs "call doctor next week")
+- Respond with valid JSON only. No explanation, no markdown fences."""
+
+
+def check_duplicate(new_title: str, backlog: list) -> tuple[bool, Optional[str]]:
+    """Check if new_title is semantically equivalent to any task in backlog.
+
+    Returns (is_duplicate, matching_id). matching_id is validated against
+    the passed backlog IDs — never returns a phantom ID.
+    Falls back to (False, None) on any API or parse failure.
+    """
+    if not backlog:
+        return False, None
+
+    backlog_ids = {t.id for t in backlog}
+    items = "\n".join(f"{t.id}: {t.title}" for t in backlog)
+    content = f"New task: {new_title}\n\nExisting backlog:\n{items}"
+    try:
+        raw = call(
+            messages=[{"role": "user", "content": content}],
+            system=_DEDUP_SYSTEM,
+            model=HAIKU,
+            max_tokens=64,
+        )
+        match = re.search(r"\{[^}]+\}", raw, re.DOTALL)
+        if not match:
+            raise ValueError(f"no JSON in response: {raw!r}")
+        data = json.loads(match.group())
+
+        if not data.get("duplicate"):
+            logger.info(f'triage.check_duplicate: "{new_title}" → unique')
+            return False, None
+
+        mid = data.get("matching_id", "")
+        if mid not in backlog_ids:
+            logger.warning(f'triage.check_duplicate: returned id {mid!r} not in backlog — ignoring')
+            return False, None
+
+        logger.info(f'triage.check_duplicate: "{new_title}" → duplicate of {mid!r}')
+        return True, mid
+
+    except Exception as exc:
+        logger.warning(f"triage.check_duplicate failed ({exc!r}); treating as unique")
+        return False, None
+
+
 def decompose_task(title: str, description: str = "") -> Optional[list[str]]:
     """Check whether a task should be broken into subtasks.
 

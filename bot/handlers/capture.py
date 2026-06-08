@@ -2,14 +2,14 @@
 import asyncio
 
 from loguru import logger
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
-from agents.triage import decompose_task, score_energy
+from agents.triage import check_duplicate, decompose_task, score_energy
 from bot.security import authorized
 from db.init import get_connection
 from db.models import Task
-from db.queries import add_shopping_item, create_task, update_task_energy, update_task_status
+from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, update_task_energy, update_task_status
 
 SHOPPING_PREFIX = "shopping:"
 PRINT_PREFIX = "print:"
@@ -59,8 +59,6 @@ async def _add_task(update: Update, text: str) -> None:
                 ]
                 for st in subtasks:
                     create_task(conn, st)
-            else:
-                update_task_status(conn, task.id, "backlog")
     finally:
         conn.close()
 
@@ -70,14 +68,58 @@ async def _add_task(update: Update, text: str) -> None:
         await update.message.reply_text(
             f"Broken into {len(subtask_titles)} tasks:\n{parts}",
         )
-    else:
-        mins_str = f" · ~{minutes}m" if minutes is not None else ""
-        energy_str = f"⚡ energy {energy}{mins_str}" if energy is not None else "⚡ energy TBD"
-        logger.info(f"Task captured: {task.id} — {task.title!r} (energy={energy}{mins_str})")
+        return
+
+    # Atomic task — check for duplicates against current backlog
+    conn = get_connection()
+    try:
+        backlog = list_tasks_by_status(conn, 'backlog')
+    finally:
+        conn.close()
+
+    is_dup, dup_id = await asyncio.to_thread(check_duplicate, text, backlog)
+
+    if is_dup and dup_id:
+        # Stash dup_id in user_data; task stays in inbox pending user decision.
+        # Two UUIDs would exceed the 64-byte callback_data limit, so only new_id
+        # goes in the button data and dup_id is retrieved from user_data on callback.
+        context.user_data[f"dedup_{task.id}"] = dup_id
+
+        conn = get_connection()
+        try:
+            dup_task = get_task(conn, dup_id)
+        finally:
+            conn.close()
+
+        dup_title = dup_task.title if dup_task else "existing task"
+        kb = InlineKeyboardMarkup([[
+            InlineKeyboardButton("Merge (keep existing)", callback_data=f"dedup:merge:{task.id}"),
+            InlineKeyboardButton("Keep both", callback_data=f"dedup:keep:{task.id}"),
+            InlineKeyboardButton("Replace", callback_data=f"dedup:replace:{task.id}"),
+        ]])
+        logger.info(f"Duplicate detected: {task.id!r} ~ {dup_id!r}")
         await update.message.reply_text(
-            f"Got it: *{task.title}*\n{energy_str}",
+            f"Similar to existing: *{dup_title}*\n\nWhat should I do?",
             parse_mode="Markdown",
+            reply_markup=kb,
         )
+        return
+
+    # No duplicate — promote to backlog
+    conn = get_connection()
+    try:
+        with conn:
+            update_task_status(conn, task.id, "backlog")
+    finally:
+        conn.close()
+
+    mins_str = f" · ~{minutes}m" if minutes is not None else ""
+    energy_str = f"⚡ energy {energy}{mins_str}" if energy is not None else "⚡ energy TBD"
+    logger.info(f"Task captured: {task.id} — {task.title!r} (energy={energy}{mins_str})")
+    await update.message.reply_text(
+        f"Got it: *{task.title}*\n{energy_str}",
+        parse_mode="Markdown",
+    )
 
 
 async def _print_ondemand(update: Update, text: str) -> None:

@@ -1,9 +1,10 @@
-"""Tests for agents/triage.py — score_energy and decompose_task with mocked Claude API."""
+"""Tests for agents/triage.py — score_energy, decompose_task, check_duplicate."""
 from unittest.mock import patch
 
 import pytest
 
-from agents.triage import decompose_task, score_energy
+from agents.triage import check_duplicate, decompose_task, score_energy
+from db.models import Task
 
 
 def _mock_call(response: str):
@@ -180,3 +181,94 @@ def test_decompose_missing_subtasks_key_returns_none():
     with _mock_call('{"decomposable": true}'):
         result = decompose_task("Edge case 2")
     assert result is None
+
+
+# ── check_duplicate happy path ────────────────────────────────────────────────
+
+def _make_task(title: str) -> Task:
+    return Task(title=title, source="telegram", status="backlog")
+
+
+def test_check_duplicate_finds_match():
+    existing = _make_task("Buy oat milk")
+    payload = f'{{"duplicate": true, "matching_id": "{existing.id}"}}'
+    with _mock_call(payload):
+        is_dup, mid = check_duplicate("Get oat milk", [existing])
+    assert is_dup is True
+    assert mid == existing.id
+
+
+def test_check_duplicate_no_match():
+    existing = _make_task("Buy oat milk")
+    with _mock_call('{"duplicate": false}'):
+        is_dup, mid = check_duplicate("Go for a run", [existing])
+    assert is_dup is False
+    assert mid is None
+
+
+def test_check_duplicate_empty_backlog_skips_api():
+    called = []
+    with patch("agents.triage.call", side_effect=lambda **kw: called.append(1) or "{}"):
+        is_dup, mid = check_duplicate("Buy milk", [])
+    assert is_dup is False
+    assert mid is None
+    assert called == []
+
+
+# ── check_duplicate — phantom ID validation ──────────────────────────────────
+
+def test_check_duplicate_ignores_phantom_id():
+    existing = _make_task("Buy eggs")
+    with _mock_call('{"duplicate": true, "matching_id": "00000000-0000-0000-0000-000000000000"}'):
+        is_dup, mid = check_duplicate("Get eggs", [existing])
+    assert is_dup is False
+    assert mid is None
+
+
+def test_check_duplicate_returns_false_on_api_failure():
+    existing = _make_task("Some task")
+    with patch("agents.triage.call", side_effect=RuntimeError("network error")):
+        is_dup, mid = check_duplicate("Some task", [existing])
+    assert is_dup is False
+    assert mid is None
+
+
+def test_check_duplicate_returns_false_on_no_json():
+    existing = _make_task("Some task")
+    with _mock_call("No JSON here."):
+        is_dup, mid = check_duplicate("Some task", [existing])
+    assert is_dup is False
+    assert mid is None
+
+
+def test_check_duplicate_uses_haiku_model():
+    captured = {}
+
+    def fake_call(messages, **kwargs):
+        captured["model"] = kwargs.get("model")
+        return '{"duplicate": false}'
+
+    existing = _make_task("Buy milk")
+    with patch("agents.triage.call", side_effect=fake_call):
+        check_duplicate("Get milk", [existing])
+
+    from agents.claude_client import HAIKU
+    assert captured["model"] == HAIKU
+
+
+def test_check_duplicate_sends_backlog_titles_to_api():
+    captured = {}
+
+    def fake_call(messages, **kwargs):
+        captured["content"] = messages[0]["content"]
+        return '{"duplicate": false}'
+
+    t1 = _make_task("Clean kitchen")
+    t2 = _make_task("Go for a run")
+    with patch("agents.triage.call", side_effect=fake_call):
+        check_duplicate("Tidy the kitchen", [t1, t2])
+
+    assert "Clean kitchen" in captured["content"]
+    assert "Go for a run" in captured["content"]
+    assert t1.id in captured["content"]
+    assert t2.id in captured["content"]
