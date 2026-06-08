@@ -354,9 +354,9 @@ Telegram message
 - [x] Task due tomorrow scores higher than task with no due date
 - [x] Task carried over 3 times scores higher than fresh task
 
-### 3.7 Stale Task Review
-- [ ] Evening agent surfaces tasks with `created_at` >14 days and no print: "14 days. [Keep] [Delete]"
-- [ ] Keep → reset age clock; Delete → status `cancelled`
+### 3.7 Stale Task Review ✅ Complete
+- [x] Evening agent surfaces tasks with `created_at` >14 days and no print: "14 days. [Keep] [Delete]"
+- [x] Keep → reset age clock; Delete → status `cancelled`
 
 ### Phase 3 Smoke Test
 > "Sort out finances and clean the whole apartment" decomposes into atomic tasks.

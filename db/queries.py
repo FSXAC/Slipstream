@@ -134,6 +134,14 @@ def update_task_constraints(
     )
 
 
+def reset_task_age(conn: sqlite3.Connection, task_id: str) -> None:
+    """Reset created_at to now so the task stops appearing as stale."""
+    conn.execute(
+        "UPDATE tasks SET created_at = ? WHERE id = ?",
+        (_ts(datetime.now()), task_id),
+    )
+
+
 def get_stale_tasks(conn: sqlite3.Connection, days: int = 14) -> list[Task]:
     threshold = _ts(datetime.now() - timedelta(days=days))
     rows = conn.execute(

@@ -11,7 +11,7 @@ from loguru import logger
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from bot.handlers import capture, carryover, commands, dedup, shopping
+from bot.handlers import capture, carryover, commands, dedup, shopping, stale
 from bot.security import ALLOWED_IDS
 from config.log_setup import setup
 from db.init import init_db
@@ -51,6 +51,9 @@ def main() -> None:
 
     # Dedup resolution buttons (must be before the carryover catch-all)
     app.add_handler(CallbackQueryHandler(dedup.handle, pattern='^dedup:'))
+
+    # Stale task review buttons (must be before the carryover catch-all)
+    app.add_handler(CallbackQueryHandler(stale.handle, pattern='^stale:'))
 
     # Carry-over inline keyboard callbacks (evening check-in)
     app.add_handler(CallbackQueryHandler(carryover.handle))

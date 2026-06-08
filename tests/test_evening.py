@@ -1,5 +1,5 @@
 """Tests for agents/evening.py — keyboard builder, timeout, run_send."""
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -146,3 +146,39 @@ def test_run_send_calls_sender_with_printed_tasks(db_conn):
     tasks = received[0]
     assert len(tasks) == 2
     assert {t.title for t in tasks} == {'Alpha', 'Beta'}
+
+
+def test_run_send_surfaces_stale_tasks(db_conn):
+    stale = Task(title='Old backlog task', status='backlog',
+                 created_at=datetime.now() - timedelta(days=20))
+    create_task(db_conn, stale)
+    db_conn.commit()
+
+    received_stale = []
+    run_send(_stale_sender=received_stale.append, _conn=db_conn)
+
+    assert len(received_stale) == 1
+    stale_list = received_stale[0]
+    assert len(stale_list) == 1
+    assert stale_list[0].title == 'Old backlog task'
+
+
+def test_run_send_does_not_surface_fresh_tasks_as_stale(db_conn):
+    fresh = Task(title='Fresh task', status='backlog')
+    create_task(db_conn, fresh)
+    db_conn.commit()
+
+    received_stale = []
+    run_send(_stale_sender=received_stale.append, _conn=db_conn)
+
+    assert received_stale == []
+
+
+def test_run_send_printed_tasks_excluded_from_stale(db_conn):
+    # last_printed IS NOT NULL → not returned by get_stale_tasks
+    _insert_printed(db_conn, 'Recent printed task')
+
+    received_stale = []
+    run_send(_sender=lambda _: None, _stale_sender=received_stale.append, _conn=db_conn)
+
+    assert received_stale == []
