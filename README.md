@@ -3,10 +3,11 @@
 Personal task management via thermal receipt slips. Tasks print at 7am; carry-overs, habit nudges, and stale task reviews close the loop at 9pm. Intelligence lives in a Claude API triage layer, not at input time. All interaction — capture, config, feedback — happens through a Telegram bot.
 
 ```
-Phase 1 — Foundation       SQLite + printer working, static morning batch  ✅
-Phase 2 — Telegram Bot     Capture, carry-over, and config via bot          ✅
-Phase 3 — Intelligence     Triage agent, decomposition, constraint lookup   ✅
-Phase 4 — Habits & Stacks  Quota tracking, habit stacking, pace nudges      ✅
+Phase 1 — Foundation            SQLite + printer working, static morning batch  ✅
+Phase 2 — Telegram Bot          Capture, carry-over, and config via bot          ✅
+Phase 3 — Intelligence          Triage agent, decomposition, constraint lookup   ✅
+Phase 4 — Habits & Stacks       Quota tracking, habit stacking, pace nudges      ✅
+Phase 5 — Task Lifecycle Mgmt   Priority escalation/deferral via /task command   ✅
 ```
 
 ---
@@ -116,12 +117,27 @@ launchctl load ~/Library/LaunchAgents/com.slipstream.digest.plist
 
 | Command | What it does |
 |---|---|
+| `/task [command]` | Escalate, defer, cancel, or rename a task (see below) |
 | `/list` | Show your backlog with due dates and constraint flags |
 | `/sl` (or `/shoppinglist`) | Show shopping list with a Print & clear button |
 | `/note [text]` | Print a freeform note slip immediately (preserves newlines) |
 | `/ping` | Check the bot is alive |
 | `/version` | Show the bot version |
 | `/help` | Show all commands and capture syntax |
+
+### Task management (`/task`)
+
+| Example | What it does |
+|---|---|
+| `/task urgent call dentist` | Set priority to 10.0 — surfaces tomorrow |
+| `/task boost model kit` | Add +3 to current priority |
+| `/task snooze pay tax 2 weeks` | Defer by 14 days; re-scores immediately |
+| `/task due call dentist friday` | Set due date; re-scores immediately |
+| `/task cancel model kit` | Remove from backlog |
+| `/task rename old title → new title` | Rename a task |
+| `/task info call dentist` | Show priority, due date, energy, carryover count |
+
+Task lookup is fuzzy — partial names work. If multiple tasks match, the bot lists them so you can be more specific.
 
 ### Habit management (`/habit`)
 

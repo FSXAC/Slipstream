@@ -143,6 +143,58 @@ Rules:
 Respond with valid JSON only. No explanation, no markdown fences."""
 
 
+_TASK_SYSTEM = """\
+You are a task management assistant. Parse the user's command and return JSON:
+
+  "action"     — "urgent" | "boost" | "snooze" | "due" | "cancel" | "rename" | "info"
+  "task_name"  — the task to act on, as the user referred to it (substring is fine)
+  "value"      — depends on action:
+                   urgent / boost / cancel / info → omit or null
+                   due   → ISO date string "YYYY-MM-DD" resolved from today's date
+                   snooze → integer number of days to defer (default 7 if unspecified)
+                   rename → new title string
+
+Actions:
+- "urgent"  — escalate to highest priority (equivalent to "urgent:" prefix)
+- "boost"   — add a moderate priority bump (+3)
+- "snooze"  — defer by N days (sets due_date forward, reducing urgency)
+- "due"     — set or update the due date
+- "cancel"  — remove the task from the backlog
+- "rename"  — change the task title
+- "info"    — show current task details
+
+Today's date will be provided in the user message.
+Resolve relative dates ("tomorrow", "next week", "in 3 days") against it.
+Respond with valid JSON only. No explanation, no markdown fences."""
+
+
+def parse_task_command(text: str, today: date) -> dict:
+    """Parse a /task NL command via Haiku.
+
+    Returns a dict with at least 'action' and 'task_name'. Returns {} on failure.
+    """
+    from agents.claude_client import HAIKU
+    prompt = f"Today is {today.isoformat()}.\n\n{text}"
+    try:
+        raw = call(
+            messages=[{"role": "user", "content": prompt}],
+            system=_TASK_SYSTEM,
+            model=HAIKU,
+            max_tokens=128,
+        )
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
+        if not match:
+            raise ValueError(f"no JSON in response: {raw!r}")
+        data = json.loads(match.group())
+        if "action" not in data or "task_name" not in data:
+            raise ValueError(f"missing required fields: {data!r}")
+        logger.info(f"nl_config.parse_task_command: {text!r} → {data}")
+        return data
+    except Exception as exc:
+        logger.warning(f"nl_config.parse_task_command failed ({exc!r}); returning {{}}")
+        return {}
+
+
 def parse_stack_command(text: str) -> dict:
     """Parse a /stack NL command via Sonnet.
 

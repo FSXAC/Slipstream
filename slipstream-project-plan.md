@@ -420,6 +420,33 @@ Telegram message
 
 ---
 
+## Phase 5 — Task Lifecycle Management ✅ Complete
+**Goal: ad-hoc priority control and task mutation via Telegram NL.**
+
+### 5.1 /task Command ✅ Complete
+- [x] `parse_task_command(text, today)` in `agents/nl_config.py` — Haiku NL parser
+- [x] `bot/handlers/task_mgmt.py` — full `/task` handler
+- [x] Actions: `urgent`, `boost`, `snooze`, `due`, `cancel`, `rename`, `info`
+- [x] Fuzzy task lookup across backlog + printed (exact → substring → ambiguous list)
+- [x] `snooze` and `due` immediately re-score priority so changes take effect without waiting for nightly rescore
+- [x] Wired in `bot/bot.py`; `/task` section added to `/help`
+- [x] 20 tests in `tests/test_task_mgmt.py`
+
+### Priority model summary
+| Source | Score effect |
+|---|---|
+| `urgent:` prefix at capture | +10.0 (permanent until rescored) |
+| `/task urgent` | sets to 10.0 |
+| `/task boost` | +3.0 |
+| Due ≤1d | +5.0 |
+| Due ≤3d | +3.0 |
+| Due ≤7d | +1.5 |
+| Due ≤14d | +0.5 |
+| Each carry-over | +1.0 |
+| `/task snooze N days` | resets due_date forward, re-scores lower |
+
+---
+
 ## Cross-Cutting Concerns
 
 ### Error Handling & Resilience
