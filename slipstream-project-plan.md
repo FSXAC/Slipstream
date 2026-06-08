@@ -225,37 +225,37 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 ### 2.6 Shopping List Mode
 - [x] Add `shopping_items` capture: messages prefixed with `shopping:` (handled in `capture.py`)
 - [x] Write `/shop` command — shows unpurchased items in Telegram
-- [ ] Print consolidated shopping slip via `/shop`
-- [ ] Mark items as `purchased` after shopping slip prints
+- [x] Print consolidated shopping slip via `/shop` inline "Print & clear" button
+- [x] Mark items as `purchased` after shopping slip prints (`mark_all_purchased`)
 
 **Tests:**
-- [ ] Add 5 shopping items — `/shop` prints a single consolidated slip
-- [ ] Confirm shopping items do not appear in morning task batch
-- [ ] Purchase confirmation marks items correctly
+- [ ] Add 5 shopping items — `/shop` prints a single consolidated slip (manual)
+- [x] Confirm shopping items do not appear in morning task batch
+- [x] Purchase confirmation marks items correctly (unit tests)
 
 ### 2.7 On-Demand Print
-- [ ] Write `agents/ondemand.py` — prints a single `IF TIME` slip immediately on request
-- [ ] Bot command: message containing "print now" or "print [task]" triggers on-demand
-- [ ] Task simultaneously written to DB as `backlog` with `print_type = 'on_demand'`
-- [ ] On-demand tasks default to `dropped` (not `done`) if ignored at evening carry-over
+- [x] Write `agents/ondemand.py` — prints a single `IF TIME` slip immediately on request
+- [x] Bot command: "print: [task]" prefix triggers on-demand
+- [x] Task written to DB with `print_type = 'on_demand'`
+- [x] On-demand tasks → `dropped` if ignored at evening carry-over / 10pm timeout
 
 **Tests:**
-- [ ] "print model kit session" → slip prints immediately with IF TIME header
-- [ ] Task appears in DB backlog after on-demand print
-- [ ] On-demand task appears in evening carry-over buttons
-- [ ] Ignoring at 10pm sets outcome to `dropped`
+- [ ] "print: model kit session" → IF TIME slip prints (manual)
+- [x] Task appears in DB as printed/on_demand after call (unit tests)
+- [ ] On-demand task appears in evening carry-over buttons (manual)
+- [x] Ignoring at 10pm sets outcome to `dropped` (unit tests)
 
 ### 2.8 Printer Failure Fallback
-- [ ] Wrap all print jobs in try/catch
-- [ ] Check reachability before print attempt
-- [ ] On failure: send task list as formatted Telegram message
-- [ ] Create "check printer" task in DB with high priority
-- [ ] Log failure with reason to error log
+- [x] Wrap all print jobs in try/catch (agents/printer.py)
+- [x] Check reachability before print attempt
+- [x] On failure: send task list as Telegram message (`agents/notify.py`)
+- [x] Create "check printer" task in DB with high priority
+- [x] Log failure with reason to error log
 
 **Tests:**
-- [ ] Unplug printer — trigger morning agent — confirm Telegram fallback fires
-- [ ] Confirm "check printer" task appears in DB
-- [ ] Reconnect printer — confirm next morning run succeeds
+- [ ] Unplug printer — trigger morning agent — confirm Telegram fallback fires (manual)
+- [x] Confirm "check printer" task appears in DB (unit tests)
+- [ ] Reconnect printer — confirm next morning run succeeds (manual)
 
 ### Phase 2 Smoke Test
 > Add tasks throughout the day via Telegram and Siri. They print next morning.
