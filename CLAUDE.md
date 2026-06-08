@@ -58,7 +58,7 @@ The venv is at `.venv/` — activate with `source .venv/bin/activate` before run
 │   ├── bot.py                    # main entrypoint (python-telegram-bot)
 │   └── handlers/
 │       ├── capture.py            # free-text task capture
-│       ├── commands.py           # /list /shop /help
+│       ├── commands.py           # /list /sl /help
 │       ├── carryover.py          # inline button callbacks
 │       ├── habits.py             # NL habit management
 │       ├── recurring.py          # NL recurring task management
@@ -125,12 +125,15 @@ Tasks move through statuses: `inbox → backlog → printed → done / cancelled
 
 ### Triage agent
 A Python module (`agents/triage.py`) called inline by the bot handler — not a separate process. Runs on tasks in `inbox` status and calls Anthropic API directly. Subtasks and model selection:
-- **Energy scoring** (Haiku): assigns `energy_score` 1–5 and `estimated_minutes` to every task
-- **Decomposition** (Sonnet): breaks large tasks into subtasks linked by `parent_id`
-- **Deduplication** (Haiku): checks semantic similarity against existing backlog
-- **Constraint detection** (Haiku): flags business-hours tasks, detects deadlines
+- **`triage_task`** (Haiku): single combined call — normalises NL title, scores energy 1–5, extracts scheduling (due_date + note). Replaces separate energy-scoring and intent-parsing steps.
+- **`extract_from_ramble`** (Sonnet): brain-dump extraction — grades each extracted task on the Eisenhower matrix; Q1+Q2 → backlog, Q3+Q4 → dropped.
+- **Decomposition** (Sonnet): breaks tasks into subtasks linked by `parent_id`. Only triggered by explicit `breakdown:` prefix.
+- **Deduplication** (Haiku): checks semantic similarity against existing backlog. Excludes tasks printed today.
 
-`agents/claude_client.py` accepts a `model` parameter — Haiku is the default; Sonnet is passed explicitly only for decomposition and NL config parsing. All triage subtasks fall back gracefully on API failure — never blocks capture.
+Capture prefixes: plain text → task, `buy:` → shopping list, `i:` → impulse IF TIME print, `breakdown:` → decompose, `ramble:` → brain-dump extraction.
+Constraint tags (appended to any task title): `[biz]`, `[biz: hours]`, `[weekend]`, `[weekday]`, `[hours: ...]` — parsed without an API call.
+
+`agents/claude_client.py` accepts a `model` parameter — Haiku is the default; Sonnet is passed explicitly for decomposition, ramble extraction, and NL config parsing. All triage steps fall back gracefully on API failure — never blocks capture.
 
 ### Habit quota logic
 Habits have a `quota` and `window` (week/month). The morning agent checks pace before printing a habit slip: suppress if quota already met, print if behind pace or on a preferred day, send a Telegram nudge if `nudge_threshold` is breached. Window resets: weeks on Monday 00:00, months on the 1st. Habit completion is logged via Telegram, not inferred.

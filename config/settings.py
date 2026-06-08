@@ -29,4 +29,4 @@ SLIP_WIDTH = 42        # characters at 80mm thermal font
 DB_PATH = Path(__file__).parent.parent / "slipstream.db"
 
 # App version
-BOT_VERSION = "0.05"
+BOT_VERSION = "0.06"

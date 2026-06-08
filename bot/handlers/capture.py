@@ -1,18 +1,21 @@
 """Free-text message handler — task and shopping item capture."""
 import asyncio
+from datetime import date, datetime
 
 from loguru import logger
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
-from agents.triage import check_duplicate, decompose_task, detect_constraints, score_energy
+from agents.triage import check_duplicate, decompose_task, extract_from_ramble, parse_constraint_tag, score_energy, triage_task
 from bot.security import authorized
 from db.init import get_connection
 from db.models import Task
-from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, update_task_constraints, update_task_energy, update_task_status
+from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, update_task_constraints, update_task_due_date, update_task_energy, update_task_priority, update_task_status, update_task_title
 
-SHOPPING_PREFIX = "shopping:"
-PRINT_PREFIX = "print:"
+SHOPPING_PREFIX = "buy:"
+IMPULSE_PREFIX = "i:"
+BREAKDOWN_PREFIX = "breakdown:"
+RAMBLE_PREFIX = "ramble:"
 
 
 @authorized
@@ -21,18 +24,36 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
     if text.lower().startswith(SHOPPING_PREFIX):
         await _add_shopping(update, text[len(SHOPPING_PREFIX):].strip())
-    elif text.lower().startswith(PRINT_PREFIX):
-        await _print_ondemand(update, text[len(PRINT_PREFIX):].strip())
+    elif text.lower().startswith(IMPULSE_PREFIX):
+        await _print_ondemand(update, text[len(IMPULSE_PREFIX):].strip())
+    elif text.lower().startswith(RAMBLE_PREFIX):
+        await _add_ramble(update, text[len(RAMBLE_PREFIX):].strip())
     else:
-        await _add_task(update, text)
+        await _add_task(update, context, text)
 
 
-async def _add_task(update: Update, text: str) -> None:
+async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
     if not text:
         return
 
-    # Save as inbox first so capture is never blocked by triage
-    task = Task(title=text, source="telegram", status="inbox")
+    # Breakdown prefix opts the user into decomposition explicitly.
+    # If the stripped remainder is itself a buy:/i: prefix, honour that instead.
+    breakdown_requested = text.lower().startswith(BREAKDOWN_PREFIX)
+    raw_title = text[len(BREAKDOWN_PREFIX):].strip() if breakdown_requested else text
+
+    if breakdown_requested:
+        if raw_title.lower().startswith(SHOPPING_PREFIX):
+            await _add_shopping(update, raw_title[len(SHOPPING_PREFIX):].strip())
+            return
+        if raw_title.lower().startswith(IMPULSE_PREFIX):
+            await _print_ondemand(update, raw_title[len(IMPULSE_PREFIX):].strip())
+            return
+
+    # Strip inline constraint tag before any API work
+    after_tag, inline_constraint = parse_constraint_tag(raw_title)
+
+    # Save as inbox immediately — capture is never blocked by triage
+    task = Task(title=after_tag, source="telegram", status="inbox")
     conn = get_connection()
     try:
         with conn:
@@ -40,12 +61,18 @@ async def _add_task(update: Update, text: str) -> None:
     finally:
         conn.close()
 
-    # Run triage off the event loop — all fall back gracefully on API failure
-    energy, minutes = await asyncio.to_thread(score_energy, text)
-    subtask_titles = await asyncio.to_thread(decompose_task, text)
-    constraints = await asyncio.to_thread(detect_constraints, text)
+    # Single combined triage call: normalise title + energy + scheduling
+    today = date.today()
+    clean_title, energy, minutes, due_date, sched_note = await asyncio.to_thread(
+        triage_task, after_tag, today
+    )
 
-    # Score each subtask's energy concurrently before the DB write
+    # Decompose only when explicitly requested (breakdown: prefix)
+    subtask_titles = None
+    if breakdown_requested:
+        subtask_titles = await asyncio.to_thread(decompose_task, clean_title)
+
+    # Score subtask energy concurrently if needed
     subtask_scores: list[tuple] = []
     if subtask_titles:
         subtask_scores = list(await asyncio.gather(
@@ -55,13 +82,16 @@ async def _add_task(update: Update, text: str) -> None:
     conn = get_connection()
     try:
         with conn:
+            if clean_title != after_tag:
+                update_task_title(conn, task.id, clean_title)
             if energy is not None:
                 update_task_energy(conn, task.id, energy, minutes)
-            if constraints is not None:
-                update_task_constraints(conn, task.id, constraints)
+            if due_date is not None:
+                update_task_due_date(conn, task.id, datetime(due_date.year, due_date.month, due_date.day))
+            if inline_constraint is not None:
+                update_task_constraints(conn, task.id, inline_constraint)
 
             if subtask_titles:
-                # Cancel the parent (replaced by subtasks) so it never prints
                 update_task_status(conn, task.id, "cancelled")
                 subtasks = [
                     Task(title=t, source="telegram", status="backlog", parent_id=task.id)
@@ -77,48 +107,46 @@ async def _add_task(update: Update, text: str) -> None:
 
     if subtask_titles:
         parts = "\n".join(f"{i}. {t}" for i, t in enumerate(subtask_titles, 1))
-        logger.info(f"Task decomposed: {task.id} — {task.title!r} → {len(subtask_titles)} subtasks")
-        await update.message.reply_text(
-            f"Broken into {len(subtask_titles)} tasks:\n{parts}",
-        )
+        logger.info(f"Task decomposed: {task.id} — {clean_title!r} → {len(subtask_titles)} subtasks")
+        await update.message.reply_text(f"Broken into {len(subtask_titles)} tasks:\n{parts}")
         return
 
-    # Atomic task — check for duplicates against current backlog
+    # Atomic task — check for duplicates against backlog,
+    # excluding tasks already printed today (actioned, not abandoned).
     conn = get_connection()
     try:
         backlog = list_tasks_by_status(conn, 'backlog')
     finally:
         conn.close()
 
-    is_dup, dup_id = await asyncio.to_thread(check_duplicate, text, backlog)
+    dedup_pool = [
+        t for t in backlog
+        if not (t.last_printed and t.last_printed.date() == today)
+    ]
+    is_dup, dup_id = await asyncio.to_thread(check_duplicate, clean_title, dedup_pool)
 
     if is_dup and dup_id:
-        # Stash dup_id in user_data; task stays in inbox pending user decision.
-        # Two UUIDs would exceed the 64-byte callback_data limit, so only new_id
-        # goes in the button data and dup_id is retrieved from user_data on callback.
-        context.user_data[f"dedup_{task.id}"] = dup_id
-
         conn = get_connection()
         try:
+            with conn:
+                update_task_status(conn, task.id, "cancelled")
             dup_task = get_task(conn, dup_id)
         finally:
             conn.close()
 
         dup_title = dup_task.title if dup_task else "existing task"
         kb = InlineKeyboardMarkup([[
-            InlineKeyboardButton("Merge (keep existing)", callback_data=f"dedup:merge:{task.id}"),
-            InlineKeyboardButton("Keep both", callback_data=f"dedup:keep:{task.id}"),
-            InlineKeyboardButton("Replace", callback_data=f"dedup:replace:{task.id}"),
+            InlineKeyboardButton("Add as new", callback_data=f"dedup:addnew:{task.id}"),
         ]])
-        logger.info(f"Duplicate detected: {task.id!r} ~ {dup_id!r}")
+        logger.info(f"Duplicate detected: {task.id!r} ~ {dup_id!r} — new task auto-cancelled")
         await update.message.reply_text(
-            f"Similar to existing: *{dup_title}*\n\nWhat should I do?",
+            f"Already in your backlog: *{dup_title}*",
             parse_mode="Markdown",
             reply_markup=kb,
         )
         return
 
-    # No duplicate — promote to backlog
+    # Promote to backlog
     conn = get_connection()
     try:
         with conn:
@@ -128,11 +156,115 @@ async def _add_task(update: Update, text: str) -> None:
 
     mins_str = f" · ~{minutes}m" if minutes is not None else ""
     energy_str = f"⚡ energy {energy}{mins_str}" if energy is not None else "⚡ energy TBD"
-    logger.info(f"Task captured: {task.id} — {task.title!r} (energy={energy}{mins_str})")
+    sched_str = f" · {sched_note}" if sched_note else ""
+    constraint_str = (
+        f"\n⚠️ {inline_constraint['note']}" if inline_constraint and inline_constraint.get('note') else
+        "\n⚠️ weekend only" if inline_constraint and inline_constraint.get('type') == 'weekend_only' else
+        "\n⚠️ weekdays only" if inline_constraint and inline_constraint.get('type') == 'weekday_only' else
+        ""
+    )
+    logger.info(f"Task captured: {task.id} — {clean_title!r} (energy={energy}{mins_str})")
     await update.message.reply_text(
-        f"Got it: *{task.title}*\n{energy_str}",
+        f"Got it: *{clean_title}*\n{energy_str}{sched_str}{constraint_str}",
         parse_mode="Markdown",
     )
+
+
+def _build_ramble_reply(
+    saved: list,   # list of (title, energy, minutes, urgent)
+    dropped: list, # list of {"title", "note"}
+) -> str:
+    n_saved = len(saved)
+
+    if not saved and not dropped:
+        return (
+            "Nothing actionable in there — that's ok, sometimes you just need to get it out. "
+            "Your backlog is unchanged."
+        )
+
+    lines = []
+    if n_saved == 0:
+        lines.append("Honestly? Nothing in there needed action right now.")
+    elif n_saved == 1:
+        lines.append("Just the one thing worth keeping:")
+    else:
+        lines.append(f"Got it. Here's what matters \\({n_saved} things\\):")
+
+    if saved:
+        lines.append("")
+        lines.append("*Added to your backlog:*")
+        for title, energy, minutes, urgent in saved:
+            e_str = f"⚡{energy}" if energy is not None else "⚡?"
+            m_str = f" ~{minutes}m" if minutes is not None else ""
+            flag = " 🔴" if urgent else ""
+            lines.append(f"• {title}{flag} {e_str}{m_str}")
+
+    if dropped:
+        lines.append("")
+        lines.append("*Setting aside:*")
+        for item in dropped:
+            note_str = f" — {item['note']}" if item.get("note") else ""
+            lines.append(f"• {item['title']}{note_str}")
+
+    lines.append("")
+    if n_saved > 0:
+        lines.append("You can let the rest go\\. The important things are in your backlog\\.")
+    else:
+        lines.append("You can let it all go\\.")
+
+    return "\n".join(lines)
+
+
+async def _add_ramble(update: Update, text: str) -> None:
+    if not text:
+        await update.message.reply_text(
+            "Just start talking — send me everything on your mind after `ramble:`",
+            parse_mode="Markdown",
+        )
+        return
+
+    extracted = await asyncio.to_thread(extract_from_ramble, text)
+
+    if not extracted:
+        await update.message.reply_text(
+            "I had trouble pulling tasks out of that — the API might be struggling. "
+            "Try again in a moment, or just send tasks one by one."
+        )
+        return
+
+    backlog_items = [t for t in extracted if t["important"]]
+    dropped_items = [t for t in extracted if not t["important"]]
+
+    # Score energy for all backlog tasks concurrently
+    energy_results: list = []
+    if backlog_items:
+        energy_results = list(await asyncio.gather(
+            *[asyncio.to_thread(score_energy, t["title"]) for t in backlog_items]
+        ))
+
+    saved = []
+    conn = get_connection()
+    try:
+        with conn:
+            for i, item in enumerate(backlog_items):
+                task = Task(title=item["title"], source="telegram", status="backlog")
+                create_task(conn, task)
+                energy, minutes = energy_results[i] if i < len(energy_results) else (None, None)
+                if energy is not None:
+                    update_task_energy(conn, task.id, energy, minutes)
+                if item["urgent"]:
+                    update_task_priority(conn, task.id, 8.0)
+                saved.append((item["title"], energy, minutes, item["urgent"]))
+    finally:
+        conn.close()
+
+    logger.info(
+        f"Ramble: saved {len(saved)} tasks "
+        f"({sum(1 for *_, u in saved if u)} urgent), "
+        f"dropped {len(dropped_items)}"
+    )
+    reply = _build_ramble_reply(saved, dropped_items)
+    await update.message.reply_text(reply, parse_mode="MarkdownV2")
 
 
 async def _print_ondemand(update: Update, text: str) -> None:

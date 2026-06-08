@@ -65,11 +65,11 @@ async def shopping_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     finally:
         conn.close()
 
-    logger.info(f'/shop user_id={update.effective_user.id} results={len(items)}')
+    logger.info(f'/sl user_id={update.effective_user.id} results={len(items)}')
     if not items:
         await update.message.reply_text(
             "Shopping list is empty.\n"
-            "Add items with: `shopping: oat milk`",
+            "Add items with: `buy: oat milk`",
             parse_mode="Markdown",
         )
         return
@@ -91,17 +91,26 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "*Slipstream*\n\n"
         "*Commands*\n"
         "/list — show your backlog\n"
-        "/shop — show shopping list\n"
+        "/sl — show shopping list \\(or /shoppinglist\\)\n"
         "/ping — check the bot is alive\n"
         "/version — show the bot version\n"
         "/help — show this message\n\n"
         "*Capture*\n"
         "Send any message to add a task to your backlog.\n"
-        "Prefix with `shopping:` to add to your shopping list.\n"
-        "Prefix with `print:` to immediately print an IF TIME slip.\n\n"
+        "`buy: oat milk` — add to shopping list\n"
+        "`i: model kit session` — impulse\\-print an IF TIME slip now\n"
+        "`breakdown: clean apartment` — decompose into subtasks\n"
+        "`ramble: [brain dump]` — extract tasks from a brain dump\n\n"
+        "*Constraints* \\(append to any task\\)\n"
+        "`[biz]` — Mon–Fri 9am–5pm\n"
+        "`[biz: 9am-5pm ET]` — custom business hours\n"
+        "`[weekend]` — weekend only\n"
+        "`[weekday]` — weekdays only\n"
+        "`[hours: 7am-3pm PT]` — custom window\n\n"
         "_Example:_ `Call the dentist`\n"
-        "_Example:_ `shopping: oat milk`\n"
-        "_Example:_ `print: model kit session`"
+        "_Example:_ `Call insurance company [biz]`\n"
+        "_Example:_ `buy: oat milk`\n"
+        "_Example:_ `breakdown: sort out finances`"
     )
     await update.message.reply_text(text, parse_mode="Markdown")
 

@@ -1,10 +1,11 @@
-"""Triage agent: energy scoring, decomposition, deduplication, constraint detection.
+"""Triage agent: energy scoring, decomposition, deduplication, constraint parsing.
 
 Called inline by bot handlers (not a separate process). All subtasks fall back
 gracefully on API failure so task capture is never blocked.
 """
 import json
 import re
+from datetime import date
 from typing import Optional
 
 from loguru import logger
@@ -79,6 +80,96 @@ def score_energy(title: str, description: str = "") -> tuple[Optional[int], Opti
         return None, None
 
 
+_TRIAGE_SYSTEM = """\
+You are a task triage assistant for a personal productivity system.
+
+Given a task message and today's date, return JSON with:
+  "title"             — clean, imperative task title
+  "energy_score"      — integer 1–5, mental/physical effort required
+  "estimated_minutes" — integer estimate of completion time, or null
+  "due_date"          — YYYY-MM-DD if a deadline or timeframe was mentioned, else null
+  "note"              — brief scheduling label shown to the user (e.g. "tomorrow", "this week"), else null
+
+Title rules:
+- Strip intent phrases: "I want to", "I need to", "remind me to", "I should", "I'm going to", etc.
+- Use imperative form: "Go for a run" not "I want to go on a run"
+- Preserve any leading prefix like "urgent:" exactly as-is
+- If already a clean imperative with no filler or time reference, return as-is
+
+Energy scale:
+  1 = trivial  (< 5 min, pay a bill, send a reply, quick lookup)
+  2 = easy     (< 30 min, light errand, quick tidy)
+  3 = medium   (30 min, fold laundry, plant care, cooking)
+  4 = hard     (45 min, deep clean, admin batch, longer errand)
+  5 = demanding (60–75 min, gym session, a run, side project session)
+
+Due date rules — derive from today's date:
+- "tomorrow" → today + 1 day
+- "today" / "tonight" / "this morning/evening" → today's date
+- "this week" / "sometime this week" → Sunday of current week
+- "this weekend" → Saturday of current week
+- "next week" → Sunday of next week
+- "by [weekday]" / "on [weekday]" → next upcoming occurrence of that weekday
+- Vague ("soon", "eventually") or no time reference → null
+
+Respond with valid JSON only. No explanation, no markdown fences."""
+
+
+def triage_task(
+    text: str,
+    today: Optional[date] = None,
+) -> tuple[str, Optional[int], Optional[int], Optional[date], Optional[str]]:
+    """Single Haiku call: normalise title, score energy, extract scheduling.
+
+    Returns (clean_title, energy_score, estimated_minutes, due_date, note).
+    Falls back to (text, None, None, None, None) on any failure so capture is
+    never blocked.
+    """
+    _today = today or date.today()
+    content = f"Today: {_today.isoformat()} ({_today.strftime('%A')})\nTask: {text}"
+    try:
+        raw = call(
+            messages=[{"role": "user", "content": content}],
+            system=_TRIAGE_SYSTEM,
+            model=HAIKU,
+            max_tokens=192,
+        )
+        match = re.search(r"\{[^{}]*\}", raw, re.DOTALL)
+        if not match:
+            raise ValueError(f"no JSON in response: {raw!r}")
+        data = json.loads(match.group())
+
+        clean = str(data.get("title") or "").strip() or text
+
+        score = data.get("energy_score")
+        energy = int(score) if score is not None else None
+        if energy is not None and not 1 <= energy <= 5:
+            raise ValueError(f"energy_score {energy} out of range")
+
+        minutes_raw = data.get("estimated_minutes")
+        minutes = int(minutes_raw) if minutes_raw is not None else None
+
+        note = data.get("note") or None
+        due: Optional[date] = None
+        due_raw = data.get("due_date")
+        if due_raw:
+            try:
+                due = date.fromisoformat(str(due_raw))
+            except ValueError:
+                logger.warning(f'triage_task: invalid due_date {due_raw!r} — ignoring')
+
+        mins_str = f"~{minutes}min" if minutes else "?"
+        logger.info(
+            f'triage_task: {text!r} → title={clean!r} E={energy} {mins_str}'
+            + (f' due={due} note={note!r}' if due or note else '')
+        )
+        return clean, energy, minutes, due, note
+
+    except Exception as exc:
+        logger.warning(f"triage_task failed ({exc!r}); leaving metadata NULL")
+        return text, None, None, None, None
+
+
 _DEDUP_SYSTEM = """\
 You are a task deduplication assistant for a personal productivity system.
 
@@ -138,55 +229,116 @@ def check_duplicate(new_title: str, backlog: list) -> tuple[bool, Optional[str]]
         return False, None
 
 
-_CONSTRAINT_SYSTEM = """\
-You are a constraint detector for a personal task management system.
+_CONSTRAINT_TAG = re.compile(r'\s*\[([^\]]+)\]\s*$')
 
-Given a task title, determine if the task requires business hours to complete
-(i.e. it requires contacting or visiting a business, institution, doctor, government office,
-or any entity that operates Mon–Fri during business hours).
 
-If business-hours constraint detected:
-  return {"type": "business_hours", "note": "Mon–Fri 9am–5pm"}
+def parse_constraint_tag(title: str) -> tuple[str, Optional[dict]]:
+    """Extract an inline constraint tag from the end of a task title.
 
-If no constraint:
-  return {"type": null}
+    Supported forms (case-insensitive, must appear at end of title):
+      [biz]               → business_hours, Mon–Fri 9am–5pm
+      [biz: 9am-5pm ET]  → business_hours with custom note
+      [weekend]           → weekend_only
+      [weekday]           → weekday_only
+      [hours: 7am-3pm PT] → custom_window
+
+    Returns (clean_title, constraint_dict) or (original_title, None) if no tag.
+    """
+    m = _CONSTRAINT_TAG.search(title)
+    if not m:
+        return title, None
+
+    tag = m.group(1).strip()
+    clean = title[:m.start()].strip()
+    tag_lower = tag.lower()
+
+    if tag_lower in ('biz', 'business'):
+        return clean, {"type": "business_hours", "note": "Mon–Fri 9am–5pm"}
+
+    if tag_lower.startswith(('biz:', 'business:')):
+        note = tag.split(':', 1)[1].strip()
+        return clean, {"type": "business_hours", "note": note}
+
+    if tag_lower == 'weekend':
+        return clean, {"type": "weekend_only"}
+
+    if tag_lower in ('weekday', 'wday'):
+        return clean, {"type": "weekday_only"}
+
+    if tag_lower.startswith('hours:'):
+        note = tag.split(':', 1)[1].strip()
+        return clean, {"type": "custom_window", "note": note}
+
+    return title, None
+
+
+_RAMBLE_SYSTEM = """\
+You are a task extraction assistant for a personal productivity system.
+
+The user has brain-dumped everything on their mind. Extract every distinct, actionable task and grade it on the Eisenhower matrix (urgent × important).
+
+For each task return:
+  "title"     — clean, imperative task title (short, actionable, ≤60 chars)
+  "urgent"    — true if time-sensitive, has a near deadline, or is overdue; false otherwise
+  "important" — true if it has real consequences, meaningful value, or significant impact; false otherwise
+  "note"      — for non-important tasks only: one brief phrase (≤6 words) explaining why it can wait; null for important tasks
 
 Rules:
-- Only flag business_hours for tasks that require interacting with an external institution
-- Personal tasks (cleaning, exercise, cooking, reading, grocery shopping) have no constraints
-- Respond with valid JSON only. No explanation, no markdown fences."""
+- Extract every distinct task or obligation mentioned, no matter how small
+- Skip vague feelings or thoughts that aren't actionable (e.g. "I'm stressed about work")
+- De-duplicate: if the same thing is mentioned twice, list it once
+- Be honest about importance: trivial admin, low-stakes social noise, and pure procrastination are not important
+- Keep titles short and imperative ("Call dentist", "Submit report", "Pay credit card")
+
+Return JSON only:
+{"tasks": [{"title": "...", "urgent": bool, "important": bool, "note": "...or null"}, ...]}
+
+Respond with valid JSON only. No explanation, no markdown fences."""
 
 
-def detect_constraints(title: str) -> Optional[dict]:
-    """Detect time/location constraints on a task via Haiku.
+def extract_from_ramble(text: str) -> list[dict]:
+    """Extract and grade tasks from a brain-dump using the Eisenhower matrix.
 
-    Returns {"type": "business_hours", "note": "..."} or None.
-    Falls back to None on any API or parse failure.
+    Returns list of {"title", "urgent", "important", "note"} dicts.
+    Returns [] on API or parse failure — caller handles the error reply.
+    Uses Sonnet for reasoning quality over a potentially long, messy input.
     """
     try:
         raw = call(
-            messages=[{"role": "user", "content": title}],
-            system=_CONSTRAINT_SYSTEM,
-            model=HAIKU,
-            max_tokens=64,
+            messages=[{"role": "user", "content": text}],
+            system=_RAMBLE_SYSTEM,
+            model=SONNET,
+            max_tokens=1024,
         )
-        match = re.search(r"\{[^}]+\}", raw, re.DOTALL)
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
         if not match:
             raise ValueError(f"no JSON in response: {raw!r}")
         data = json.loads(match.group())
 
-        ctype = data.get("type")
-        if not ctype:
-            logger.info(f'triage.detect_constraints: "{title}" → no constraints')
-            return None
+        tasks = data.get("tasks", [])
+        if not isinstance(tasks, list):
+            raise ValueError(f"'tasks' is not a list: {tasks!r}")
 
-        result = {"type": ctype, "note": data.get("note", "")}
-        logger.info(f'triage.detect_constraints: "{title}" → {result}')
+        result = []
+        for t in tasks:
+            if not isinstance(t, dict) or not t.get("title"):
+                continue
+            result.append({
+                "title": str(t["title"]).strip(),
+                "urgent": bool(t.get("urgent", False)),
+                "important": bool(t.get("important", False)),
+                "note": str(t["note"]).strip() if t.get("note") else None,
+            })
+
+        q1 = sum(1 for t in result if t["urgent"] and t["important"])
+        q2 = sum(1 for t in result if not t["urgent"] and t["important"])
+        q_drop = len(result) - q1 - q2
+        logger.info(f'triage.extract_from_ramble: {len(result)} tasks — Q1={q1} Q2={q2} dropped={q_drop}')
         return result
 
     except Exception as exc:
-        logger.warning(f"triage.detect_constraints failed ({exc!r}); treating as unconstrained")
-        return None
+        logger.warning(f"triage.extract_from_ramble failed ({exc!r}); returning empty list")
+        return []
 
 
 def decompose_task(title: str, description: str = "") -> Optional[list[str]]:

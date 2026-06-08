@@ -74,7 +74,7 @@ Pass: task is saved and in backlog even with a broken API key. The "TBD" label s
 ### Test A: Decomposable task
 Send to bot:
 ```
-Clean the whole apartment
+breakdown: Clean the whole apartment
 ```
 **Expected reply:**
 ```
@@ -94,6 +94,13 @@ Pass:
 - Parent task `Clean the whole apartment` has `status=cancelled`
 - 2–5 subtask rows exist with `status=backlog`, each with `parent_id` matching the parent's ID
 - Each subtask has a non-NULL `energy_score` (this is new — subtasks are now scored at capture time)
+
+
+
+NOTE: Decomposition now requires explicit `breakdown:` prefix — this edge case is
+resolved. Without the prefix the task is captured atomically and dedup runs normally.
+If the user sends `breakdown:` for a task that duplicates an existing breakdown,
+they'll get two sets of subtasks — acceptable since the intent was explicit.
 
 ---
 
@@ -135,6 +142,7 @@ Pass: `status=backlog`, `parent_id` is empty/NULL.
    - `Merge (keep existing)`
    - `Keep both`
    - `Replace`
+
 
 5. Tap **Merge (keep existing)**
 6. **Expected:** Message updates to confirm merge.
@@ -209,18 +217,24 @@ These are the most unambiguous synonym pair. If dedup still doesn't trigger, the
 
 ## 3.5 — Constraint Enrichment
 
-### Test A: Business-hours task gets constraint tag
+### Test A: Business-hours constraint via inline tag
 
 1. Send to bot:
    ```
-   Call the insurance company
+   Call the insurance company [biz]
    ```
-2. **Expected reply:** Normal "Got it" reply.
+2. **Expected reply:** `Got it: *Call the insurance company*` with `⚠️ Mon–Fri 9am–5pm`. Note the tag is stripped from the stored title.
 3. **Verify the constraint was saved:**
    ```bash
    sqlite3 slipstream.db "SELECT title, constraints FROM tasks WHERE title='Call the insurance company';"
    ```
-   Pass: `constraints` column contains `{"type": "business_hours", ...}`.
+   Pass: `constraints` column contains `{"type": "business_hours", ...}` and `title` has no `[biz]`.
+
+**Other tag examples to test:**
+- `Call Vancouver office [biz: 8am-4pm PT]` → custom note
+- `Groceries run [weekend]` → weekend_only
+- `Call dentist [weekday]` → weekday_only
+- `Call Tokyo team [hours: 7am-3pm PT]` → custom_window
 
 ---
 
@@ -294,6 +308,7 @@ Send to bot:
 ```
 urgent: submit tax return
 ```
+(No `breakdown:` prefix — this should be captured as a single atomic task.)
 Wait for "Got it" reply. Then trigger the nightly rescore:
 ```bash
 source .venv/bin/activate
@@ -312,6 +327,8 @@ EOF
 sqlite3 slipstream.db "SELECT title, priority_score FROM tasks WHERE status='backlog';"
 ```
 Pass: `priority_score` ≥ 10.0 for the urgent task.
+
+NOTE: Previously this decomposed unexpectedly. Fixed — decomposition now requires explicit `breakdown:` prefix, so `urgent:` tasks are always captured atomically.
 
 ---
 
@@ -412,7 +429,7 @@ This is the end-to-end test for all of Phase 3 together.
 
 2. Send to bot:
    ```
-   Sort out finances and clean the whole apartment
+   breakdown: Sort out finances and clean the whole apartment
    ```
    **Expected:** Reply lists 4–6 subtasks, each with a title. No "Got it" — just the subtask list.
 
@@ -422,9 +439,9 @@ This is the end-to-end test for all of Phase 3 together.
    ```
    Pass: parent is `cancelled`; subtasks are `backlog` each with a non-NULL `energy_score`.
 
-4. Send a business-hours task:
+4. Send a business-hours task with inline tag:
    ```
-   Call the accountant
+   Call the accountant [biz]
    ```
    **Verify constraint saved:**
    ```bash
@@ -472,3 +489,5 @@ This is the end-to-end test for all of Phase 3 together.
    sqlite3 slipstream.db "SELECT title, priority_score FROM tasks WHERE status='backlog' ORDER BY priority_score DESC NULLS LAST;"
    ```
    Pass: all backlog tasks have a `priority_score`.
+
+NOTE: 0.0 is correct for fresh tasks with no urgency prefix, due date, or carryover history. The morning agent treats equal-priority tasks as interchangeable and fills slots by energy budget. This is expected behavior.

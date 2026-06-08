@@ -1,9 +1,9 @@
-"""Tests for agents/triage.py — score_energy, decompose_task, check_duplicate, detect_constraints."""
+"""Tests for agents/triage.py — score_energy, decompose_task, check_duplicate, parse_constraint_tag, extract_from_ramble."""
 from unittest.mock import patch
 
 import pytest
 
-from agents.triage import check_duplicate, decompose_task, detect_constraints, score_energy
+from agents.triage import check_duplicate, decompose_task, extract_from_ramble, parse_constraint_tag, score_energy, triage_task
 from db.models import Task
 
 
@@ -274,50 +274,237 @@ def test_check_duplicate_sends_backlog_titles_to_api():
     assert t2.id in captured["content"]
 
 
-# ── detect_constraints happy path ─────────────────────────────────────────────
+# ── triage_task combined call ─────────────────────────────────────────────────
 
-def test_detect_constraints_returns_business_hours():
-    with _mock_call('{"type": "business_hours", "note": "Mon–Fri 9am–5pm"}'):
-        result = detect_constraints("Call the doctor's office")
-    assert result == {"type": "business_hours", "note": "Mon–Fri 9am–5pm"}
-
-
-def test_detect_constraints_returns_none_for_personal_task():
-    with _mock_call('{"type": null}'):
-        result = detect_constraints("Go for a run")
-    assert result is None
-
-
-def test_detect_constraints_returns_none_for_null_string():
-    with _mock_call('{"type": "null"}'):
-        result = detect_constraints("Clean kitchen")
-    # "null" as a string is still truthy — treat as a constraint type
-    assert result is not None
+def test_triage_task_returns_all_fields():
+    response = '{"title": "Pay Mastercard", "energy_score": 1, "estimated_minutes": 5, "due_date": null, "note": null}'
+    with _mock_call(response):
+        title, energy, minutes, due, note = triage_task("Pay Mastercard")
+    assert title == "Pay Mastercard"
+    assert energy == 1
+    assert minutes == 5
+    assert due is None
+    assert note is None
 
 
-# ── detect_constraints fallback ───────────────────────────────────────────────
+def test_triage_task_normalises_nl_title():
+    response = '{"title": "Go for a run", "energy_score": 5, "estimated_minutes": 60, "due_date": "2026-06-09", "note": "tomorrow"}'
+    with _mock_call(response):
+        from datetime import date
+        title, energy, minutes, due, note = triage_task("I want to go on a run tomorrow", today=date(2026, 6, 8))
+    assert title == "Go for a run"
+    assert energy == 5
+    assert due == date(2026, 6, 9)
+    assert note == "tomorrow"
 
-def test_detect_constraints_api_exception_returns_none():
+
+def test_triage_task_preserves_urgent_prefix():
+    response = '{"title": "urgent: submit tax return", "energy_score": 3, "estimated_minutes": 30, "due_date": null, "note": null}'
+    with _mock_call(response):
+        title, *_ = triage_task("urgent: submit tax return")
+    assert title.startswith("urgent:")
+
+
+def test_triage_task_api_failure_returns_original_text():
     with patch("agents.triage.call", side_effect=RuntimeError("timeout")):
-        result = detect_constraints("Call the bank")
-    assert result is None
+        title, energy, minutes, due, note = triage_task("Some task")
+    assert title == "Some task"
+    assert energy is None
+    assert due is None
 
 
-def test_detect_constraints_no_json_returns_none():
-    with _mock_call("No constraints here."):
-        result = detect_constraints("Buy groceries")
-    assert result is None
+def test_triage_task_invalid_energy_raises_and_falls_back():
+    response = '{"title": "Task", "energy_score": 99, "estimated_minutes": 10, "due_date": null, "note": null}'
+    with _mock_call(response):
+        title, energy, *_ = triage_task("Task")
+    assert title == "Task"
+    assert energy is None
 
 
-def test_detect_constraints_uses_haiku_model():
+def test_triage_task_invalid_due_date_is_ignored():
+    response = '{"title": "Call dentist", "energy_score": 1, "estimated_minutes": 15, "due_date": "not-a-date", "note": "sometime"}'
+    with _mock_call(response):
+        title, energy, minutes, due, note = triage_task("Call dentist sometime")
+    assert title == "Call dentist"
+    assert due is None
+    assert note == "sometime"
+
+
+def test_triage_task_passes_today_in_content():
+    captured = {}
+
+    def fake_call(messages, **kwargs):
+        captured["content"] = messages[0]["content"]
+        return '{"title": "Go for a run", "energy_score": 5, "estimated_minutes": 60, "due_date": null, "note": null}'
+
+    with patch("agents.triage.call", side_effect=fake_call):
+        from datetime import date
+        triage_task("Go for a run", today=date(2026, 6, 8))
+
+    assert "2026-06-08" in captured["content"]
+    assert "Monday" in captured["content"]
+
+
+def test_triage_task_uses_haiku_model():
     captured = {}
 
     def fake_call(messages, **kwargs):
         captured["model"] = kwargs.get("model")
-        return '{"type": null}'
+        return '{"title": "Buy milk", "energy_score": 1, "estimated_minutes": 5, "due_date": null, "note": null}'
 
     with patch("agents.triage.call", side_effect=fake_call):
-        detect_constraints("Some task")
+        triage_task("Buy milk")
 
     from agents.claude_client import HAIKU
     assert captured["model"] == HAIKU
+
+
+# ── parse_constraint_tag ──────────────────────────────────────────────────────
+
+def test_parse_constraint_tag_biz_shorthand():
+    title, constraint = parse_constraint_tag("Call the doctor's office [biz]")
+    assert title == "Call the doctor's office"
+    assert constraint == {"type": "business_hours", "note": "Mon–Fri 9am–5pm"}
+
+
+def test_parse_constraint_tag_business_full():
+    title, constraint = parse_constraint_tag("Call insurance [business]")
+    assert title == "Call insurance"
+    assert constraint["type"] == "business_hours"
+
+
+def test_parse_constraint_tag_biz_with_custom_note():
+    title, constraint = parse_constraint_tag("Call Vancouver office [biz: 8am-4pm PT]")
+    assert title == "Call Vancouver office"
+    assert constraint == {"type": "business_hours", "note": "8am-4pm PT"}
+
+
+def test_parse_constraint_tag_weekend():
+    title, constraint = parse_constraint_tag("Groceries run [weekend]")
+    assert title == "Groceries run"
+    assert constraint == {"type": "weekend_only"}
+
+
+def test_parse_constraint_tag_weekday():
+    title, constraint = parse_constraint_tag("Call dentist [weekday]")
+    assert title == "Call dentist"
+    assert constraint == {"type": "weekday_only"}
+
+
+def test_parse_constraint_tag_wday_alias():
+    title, constraint = parse_constraint_tag("Dentist follow-up [wday]")
+    assert constraint == {"type": "weekday_only"}
+
+
+def test_parse_constraint_tag_custom_hours():
+    title, constraint = parse_constraint_tag("Call Tokyo team [hours: 7am-3pm PT]")
+    assert title == "Call Tokyo team"
+    assert constraint == {"type": "custom_window", "note": "7am-3pm PT"}
+
+
+def test_parse_constraint_tag_no_tag():
+    title, constraint = parse_constraint_tag("Go for a run")
+    assert title == "Go for a run"
+    assert constraint is None
+
+
+def test_parse_constraint_tag_unknown_tag_ignored():
+    # Unknown tag — title returned unchanged, no constraint
+    title, constraint = parse_constraint_tag("Buy groceries [organic]")
+    assert title == "Buy groceries [organic]"
+    assert constraint is None
+
+
+def test_parse_constraint_tag_strips_whitespace():
+    title, constraint = parse_constraint_tag("Call dentist  [biz]  ")
+    assert title == "Call dentist"
+    assert constraint is not None
+
+
+def test_parse_constraint_tag_case_insensitive():
+    _, c1 = parse_constraint_tag("Task [BIZ]")
+    _, c2 = parse_constraint_tag("Task [Weekend]")
+    assert c1["type"] == "business_hours"
+    assert c2["type"] == "weekend_only"
+
+
+# ── extract_from_ramble happy path ────────────────────────────────────────────
+
+_RAMBLE_RESPONSE = """\
+{"tasks": [
+  {"title": "Call dentist", "urgent": true, "important": true, "note": null},
+  {"title": "Submit quarterly report", "urgent": true, "important": true, "note": null},
+  {"title": "Review finances", "urgent": false, "important": true, "note": null},
+  {"title": "Reply to newsletter", "urgent": false, "important": false, "note": "low value"},
+  {"title": "Clean junk drawer", "urgent": false, "important": false, "note": "not time-sensitive"}
+]}"""
+
+
+def test_extract_from_ramble_returns_all_tasks():
+    with _mock_call(_RAMBLE_RESPONSE):
+        result = extract_from_ramble("I have so much to do...")
+    assert len(result) == 5
+
+
+def test_extract_from_ramble_q1_tasks_are_urgent_and_important():
+    with _mock_call(_RAMBLE_RESPONSE):
+        result = extract_from_ramble("...")
+    q1 = [t for t in result if t["urgent"] and t["important"]]
+    assert len(q1) == 2
+    assert any(t["title"] == "Call dentist" for t in q1)
+
+
+def test_extract_from_ramble_q4_tasks_have_note():
+    with _mock_call(_RAMBLE_RESPONSE):
+        result = extract_from_ramble("...")
+    dropped = [t for t in result if not t["important"]]
+    assert all(t["note"] is not None for t in dropped)
+    assert any(t["note"] == "low value" for t in dropped)
+
+
+def test_extract_from_ramble_title_is_string():
+    with _mock_call(_RAMBLE_RESPONSE):
+        result = extract_from_ramble("...")
+    assert all(isinstance(t["title"], str) and t["title"] for t in result)
+
+
+# ── extract_from_ramble fallback ──────────────────────────────────────────────
+
+def test_extract_from_ramble_api_exception_returns_empty():
+    with patch("agents.triage.call", side_effect=RuntimeError("timeout")):
+        result = extract_from_ramble("I need to do everything")
+    assert result == []
+
+
+def test_extract_from_ramble_invalid_json_returns_empty():
+    with _mock_call("Sorry, I can't help with that."):
+        result = extract_from_ramble("lots of things")
+    assert result == []
+
+
+def test_extract_from_ramble_missing_tasks_key_returns_empty():
+    with _mock_call('{"items": []}'):
+        result = extract_from_ramble("something")
+    assert result == []
+
+
+def test_extract_from_ramble_skips_entries_without_title():
+    response = '{"tasks": [{"urgent": true, "important": true}, {"title": "Valid task", "urgent": false, "important": true, "note": null}]}'
+    with _mock_call(response):
+        result = extract_from_ramble("something")
+    assert len(result) == 1
+    assert result[0]["title"] == "Valid task"
+
+
+def test_extract_from_ramble_uses_sonnet_model():
+    captured = {}
+
+    def fake_call(messages, **kwargs):
+        captured["model"] = kwargs.get("model")
+        return _RAMBLE_RESPONSE
+
+    with patch("agents.triage.call", side_effect=fake_call):
+        extract_from_ramble("I have so much on my plate")
+
+    from agents.claude_client import SONNET
+    assert captured["model"] == SONNET

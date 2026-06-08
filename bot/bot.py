@@ -43,7 +43,8 @@ def main() -> None:
     # Commands
     app.add_handler(CommandHandler("ping", commands.ping))
     app.add_handler(CommandHandler("list", commands.list_tasks))
-    app.add_handler(CommandHandler("shop", commands.shopping_list))
+    app.add_handler(CommandHandler("sl", commands.shopping_list))
+    app.add_handler(CommandHandler("shoppinglist", commands.shopping_list))
     app.add_handler(CommandHandler("help", commands.help_cmd))
     app.add_handler(CommandHandler("version", commands.version))
 

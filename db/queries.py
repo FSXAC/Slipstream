@@ -123,6 +123,14 @@ def update_task_priority(conn: sqlite3.Connection, task_id: str, score: float) -
     conn.execute("UPDATE tasks SET priority_score = ? WHERE id = ?", (score, task_id))
 
 
+def update_task_title(conn: sqlite3.Connection, task_id: str, title: str) -> None:
+    conn.execute("UPDATE tasks SET title = ? WHERE id = ?", (title, task_id))
+
+
+def update_task_due_date(conn: sqlite3.Connection, task_id: str, due_date: datetime) -> None:
+    conn.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (_ts(due_date), task_id))
+
+
 def update_task_constraints(
     conn: sqlite3.Connection,
     task_id: str,

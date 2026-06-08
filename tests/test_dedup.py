@@ -32,23 +32,22 @@ def _create_backlog_task(conn, title):
 # ── unauthorized ──────────────────────────────────────────────────────────────
 
 def test_unauthorized_ignored():
-    update, context = _make_callback(user_id=9999, data="dedup:keep:abc")
+    update, context = _make_callback(user_id=9999, data="dedup:addnew:abc")
     with patch("bot.security.ALLOWED_IDS", {42}):
         asyncio.run(handle(update, context))
     update.callback_query.answer.assert_not_called()
 
 
-# ── keep action ───────────────────────────────────────────────────────────────
+# ── addnew action ─────────────────────────────────────────────────────────────
 
-def test_keep_promotes_new_task_to_backlog(db_conn):
-    new_task = Task(title="Buy oat milk", source="telegram", status="inbox")
-    create_task(db_conn, new_task)
+def test_addnew_promotes_cancelled_task_to_backlog(db_conn):
+    task = Task(title="Buy oat milk", source="telegram", status="cancelled")
+    create_task(db_conn, task)
     db_conn.commit()
 
     update, context = _make_callback(
         user_id=42,
-        data=f"dedup:keep:{new_task.id}",
-        user_data={},
+        data=f"dedup:addnew:{task.id}",
     )
 
     with (
@@ -58,22 +57,45 @@ def test_keep_promotes_new_task_to_backlog(db_conn):
     ):
         asyncio.run(handle(update, context))
 
-    mock_update.assert_called_once_with(db_conn, new_task.id, "backlog")
+    mock_update.assert_called_once_with(db_conn, task.id, "backlog")
     update.callback_query.edit_message_text.assert_called_once()
+    msg = update.callback_query.edit_message_text.call_args[1].get(
+        "text", update.callback_query.edit_message_text.call_args[0][0]
+    )
+    assert "Buy oat milk" in msg
 
 
-# ── merge action ──────────────────────────────────────────────────────────────
-
-def test_merge_cancels_new_task(db_conn):
-    existing = _create_backlog_task(db_conn, "Buy oat milk")
-    new_task = Task(title="Get oat milk", source="telegram", status="inbox")
-    create_task(db_conn, new_task)
+def test_addnew_reply_mentions_task_title(db_conn):
+    task = Task(title="Go for a run", source="telegram", status="cancelled")
+    create_task(db_conn, task)
     db_conn.commit()
 
     update, context = _make_callback(
         user_id=42,
-        data=f"dedup:merge:{new_task.id}",
-        user_data={f"dedup_{new_task.id}": existing.id},
+        data=f"dedup:addnew:{task.id}",
+    )
+
+    with (
+        patch("bot.security.ALLOWED_IDS", {42}),
+        patch("bot.handlers.dedup.get_connection", return_value=db_conn),
+    ):
+        asyncio.run(handle(update, context))
+
+    call_kwargs = update.callback_query.edit_message_text.call_args
+    text = call_kwargs[1].get("text") or call_kwargs[0][0]
+    assert "Go for a run" in text
+
+
+# ── unknown action ────────────────────────────────────────────────────────────
+
+def test_unknown_action_is_silently_ignored(db_conn):
+    task = Task(title="Some task", source="telegram", status="inbox")
+    create_task(db_conn, task)
+    db_conn.commit()
+
+    update, context = _make_callback(
+        user_id=42,
+        data=f"dedup:replace:{task.id}",
     )
 
     with (
@@ -83,82 +105,7 @@ def test_merge_cancels_new_task(db_conn):
     ):
         asyncio.run(handle(update, context))
 
-    # Only the new task should be cancelled; existing is untouched
-    mock_update.assert_called_once_with(db_conn, new_task.id, "cancelled")
-
-
-def test_merge_clears_stash(db_conn):
-    existing = _create_backlog_task(db_conn, "Buy milk")
-    new_task = Task(title="Get milk", source="telegram", status="inbox")
-    create_task(db_conn, new_task)
-    db_conn.commit()
-
-    user_data = {f"dedup_{new_task.id}": existing.id}
-    update, context = _make_callback(
-        user_id=42,
-        data=f"dedup:merge:{new_task.id}",
-        user_data=user_data,
-    )
-
-    with (
-        patch("bot.security.ALLOWED_IDS", {42}),
-        patch("bot.handlers.dedup.get_connection", return_value=db_conn),
-    ):
-        asyncio.run(handle(update, context))
-
-    assert f"dedup_{new_task.id}" not in context.user_data
-
-
-# ── replace action ────────────────────────────────────────────────────────────
-
-def test_replace_cancels_existing_and_promotes_new(db_conn):
-    existing = _create_backlog_task(db_conn, "Buy milk")
-    new_task = Task(title="Buy oat milk instead", source="telegram", status="inbox")
-    create_task(db_conn, new_task)
-    db_conn.commit()
-
-    update, context = _make_callback(
-        user_id=42,
-        data=f"dedup:replace:{new_task.id}",
-        user_data={f"dedup_{new_task.id}": existing.id},
-    )
-
-    with (
-        patch("bot.security.ALLOWED_IDS", {42}),
-        patch("bot.handlers.dedup.get_connection", return_value=db_conn),
-        patch("bot.handlers.dedup.update_task_status") as mock_update,
-    ):
-        asyncio.run(handle(update, context))
-
-    calls = {(args[1], args[2]) for args, _ in mock_update.call_args_list}
-    assert (existing.id, "cancelled") in calls
-    assert (new_task.id, "backlog") in calls
-
-
-def test_replace_without_dup_id_shows_error(db_conn):
-    new_task = Task(title="Buy milk", source="telegram", status="inbox")
-    create_task(db_conn, new_task)
-    db_conn.commit()
-
-    # No dup_id stashed (simulates bot restart)
-    update, context = _make_callback(
-        user_id=42,
-        data=f"dedup:replace:{new_task.id}",
-        user_data={},
-    )
-
-    with (
-        patch("bot.security.ALLOWED_IDS", {42}),
-        patch("bot.handlers.dedup.get_connection", return_value=db_conn),
-        patch("bot.handlers.dedup.update_task_status") as mock_update,
-    ):
-        asyncio.run(handle(update, context))
-
-    # No status change should occur
     mock_update.assert_not_called()
-    update.callback_query.edit_message_text.assert_called_once()
-    msg = update.callback_query.edit_message_text.call_args[0][0]
-    assert "expired" in msg.lower() or "session" in msg.lower()
 
 
 # ── missing task ─────────────────────────────────────────────────────────────
@@ -167,8 +114,7 @@ def test_missing_task_shows_error(db_conn):
     fake_id = "00000000-0000-0000-0000-000000000000"
     update, context = _make_callback(
         user_id=42,
-        data=f"dedup:keep:{fake_id}",
-        user_data={},
+        data=f"dedup:addnew:{fake_id}",
     )
 
     with (

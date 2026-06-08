@@ -224,19 +224,19 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [x] Carry a task over 3 days — confirm `carryover_count` increments correctly
 
 ### 2.6 Shopping List Mode
-- [x] Add `shopping_items` capture: messages prefixed with `shopping:` (handled in `capture.py`)
-- [x] Write `/shop` command — shows unpurchased items in Telegram
-- [x] Print consolidated shopping slip via `/shop` inline "Print & clear" button
+- [x] Add `shopping_items` capture: messages prefixed with `buy:` (handled in `capture.py`)
+- [x] Write `/sl` command (also `/shopping-list`) — shows unpurchased items in Telegram
+- [x] Print consolidated shopping slip via `/sl` inline "Print & clear" button
 - [x] Mark items as `purchased` after shopping slip prints (`mark_all_purchased`)
 
 **Tests:**
-- [x] Add 5 shopping items — `/shop` prints a single consolidated slip (manual)
+- [x] Add 5 shopping items — `/sl` prints a single consolidated slip (manual)
 - [x] Confirm shopping items do not appear in morning task batch
 - [x] Purchase confirmation marks items correctly (unit tests)
 
 ### 2.7 On-Demand Print
 - [x] Write `agents/ondemand.py` — prints a single `IF TIME` slip immediately on request
-- [x] Bot command: "print: [task]" prefix triggers on-demand
+- [x] Bot command: "i: [task]" prefix triggers on-demand impulse print
 - [x] Task written to DB with `print_type = 'on_demand'`
 - [x] On-demand tasks → `dropped` if ignored at evening carry-over / 10pm timeout
 
@@ -311,7 +311,8 @@ Telegram message
 - [x] Haiku default; Sonnet passed explicitly only for decomposition
 
 ### 3.2 Energy Scoring ✅ Complete
-- [x] `score_energy(title, description)` in `agents/triage.py` — returns `(energy_score, estimated_minutes)` or `(None, None)` on failure
+- [x] `score_energy(title, description)` in `agents/triage.py` — used for ramble/subtask scoring
+- [x] `triage_task(text, today)` — combined Haiku call: normalises NL title + energy + scheduling (due_date + note) in one round-trip; replaces separate energy and intent steps for main capture path
 - [x] Stored on task record; morning agent treats NULL as 3
 
 **Tests:** ✓ All passing (`tests/test_triage.py`)
@@ -358,6 +359,16 @@ Telegram message
 ### 3.7 Stale Task Review ✅ Complete
 - [x] Evening agent surfaces tasks with `created_at` >14 days and no print: "14 days. [Keep] [Delete]"
 - [x] Keep → reset age clock; Delete → status `cancelled`
+
+### 3.8 Ramble Capture ✅ Complete
+- [x] `extract_from_ramble(text)` in `agents/triage.py` — Sonnet extracts all tasks, grades each on Eisenhower matrix (urgent × important)
+- [x] Q1 (urgent+important) and Q2 (not-urgent+important) → backlog; Q3/Q4 → dropped
+- [x] Q1 tasks get `priority_score = 8.0` on creation so they surface in tomorrow's batch
+- [x] Energy scored concurrently for all backlog tasks
+- [x] `ramble:` prefix in `capture.py` routes to handler; no dedup (brain-dump context)
+- [x] Response: friendly reassuring prose listing what was kept (with energy) and what was set aside (with reason)
+
+**Tests:** ✓ All passing (`tests/test_triage.py`)
 
 ### Phase 3 Smoke Test
 > "Sort out finances and clean the whole apartment" decomposes into atomic tasks.
@@ -519,3 +530,9 @@ Telegram message
 | 2 — Telegram Bot | Tasks captured via phone print next morning. Evening carry-over works. |
 | 3 — Intelligence | "Clean the apartment" decomposes correctly. Weekend calls defer. Stale tasks surface. |
 | 4 — Habits & Stacks | Habits configured via bot. Chains print as single slips. Weekly digest arrives. |
+
+---
+
+## Nice-to-Have Features (Future)
+
+- **Bonus slip on full completion** — if the morning agent detects that all printed tasks are marked done before the evening agent runs, automatically pull one random backlog task (weighted by `priority_score`, skipping any already printed today) and print it as an additional slip. Keeps the printer useful on productive days without inflating the daily budget.
