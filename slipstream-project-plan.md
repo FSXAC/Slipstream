@@ -381,11 +381,11 @@ Telegram message
 **Goal: quota-based habits and habit chaining print as coherent daily chains.**
 
 ### 4.1 Habit Config (Bot Interface)
-- [ ] Write `bot/handlers/habits.py` — NL habit management via Claude
-- [ ] Support: add, remove, show, pause habits
+- [x] Write `bot/handlers/habits.py` — NL habit management via Claude
+- [x] Support: add, remove, show, pause, resume, done habits
 
 ### 4.2 Recurring Config (Bot Interface)
-- [ ] Write `bot/handlers/recurring.py` — NL recurring task management via Claude
+- [x] Write `bot/handlers/recurring.py` — NL recurring task management via Claude
 
 ### 4.3 Habit Quota Tracking
 - [ ] Write `agents/habit_tracker.py`:

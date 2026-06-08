@@ -11,7 +11,7 @@ from loguru import logger
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from bot.handlers import capture, carryover, commands, dedup, shopping, stale
+from bot.handlers import capture, carryover, commands, dedup, habits, recurring, shopping, stale
 from bot.security import ALLOWED_IDS
 from config.log_setup import setup
 from db.init import init_db
@@ -46,6 +46,8 @@ def main() -> None:
     app.add_handler(CommandHandler("sl", commands.shopping_list))
     app.add_handler(CommandHandler("shoppinglist", commands.shopping_list))
     app.add_handler(CommandHandler("note", commands.note_cmd))
+    app.add_handler(CommandHandler("habit", habits.habit_cmd))
+    app.add_handler(CommandHandler("recurring", recurring.recurring_cmd))
     app.add_handler(CommandHandler("help", commands.help_cmd))
     app.add_handler(CommandHandler("version", commands.version))
 

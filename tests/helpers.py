@@ -4,6 +4,29 @@ import io
 from pathlib import Path
 
 
+class _NoClose:
+    """Wraps a DB connection to make close() a no-op.
+
+    Use this when patching get_connection() in handler tests — handlers close
+    the connection they receive, which would make the fixture unusable for
+    post-call assertions. Wrapping prevents that.
+    """
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self._conn.__enter__()
+
+    def __exit__(self, *args):
+        return self._conn.__exit__(*args)
+
+
 class DummyPrinter:
     """Captures text(), cut(), qr() calls — drop-in mock for escpos printers."""
 
