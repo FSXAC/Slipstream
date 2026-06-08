@@ -45,6 +45,7 @@ def main() -> None:
     app.add_handler(CommandHandler("list", commands.list_tasks))
     app.add_handler(CommandHandler("shop", commands.shopping_list))
     app.add_handler(CommandHandler("help", commands.help_cmd))
+    app.add_handler(CommandHandler("version", commands.version))
 
     # Shopping print button (must be before the carryover catch-all)
     app.add_handler(CallbackQueryHandler(shopping.handle, pattern='^shop_print$'))

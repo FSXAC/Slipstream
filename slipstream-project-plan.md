@@ -158,6 +158,7 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [x] Add `TELEGRAM_ALLOWED_USER_IDS` to `.env`
 - [x] Register as launchd daemon: `com.slipstream.bot.plist`
 - [x] Confirm bot responds to a `/ping` command
+- [x] Add `/version` command and version string
 - [x] Restrict bot to respond only to your Telegram user ID
 
 **Tests:**

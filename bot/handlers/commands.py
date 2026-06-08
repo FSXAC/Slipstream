@@ -1,4 +1,4 @@
-"""Bot command handlers — /ping, /list, /shop, /help."""
+"""Bot command handlers — /ping, /list, /shop, /help, /version."""
 from datetime import date
 
 from loguru import logger
@@ -6,6 +6,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.security import authorized
+from config.settings import BOT_VERSION
 from db.init import get_connection
 from db.queries import list_tasks_by_status, list_unpurchased
 
@@ -92,6 +93,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/list — show your backlog\n"
         "/shop — show shopping list\n"
         "/ping — check the bot is alive\n"
+        "/version — show the bot version\n"
         "/help — show this message\n\n"
         "*Capture*\n"
         "Send any message to add a task to your backlog.\n"
@@ -102,3 +104,9 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "_Example:_ `print: model kit session`"
     )
     await update.message.reply_text(text, parse_mode="Markdown")
+
+
+@authorized
+async def version(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.info(f'/version user_id={update.effective_user.id}')
+    await update.message.reply_text(f"Slipstream bot version {BOT_VERSION}")
