@@ -115,3 +115,54 @@ def parse_recurring_command(text: str, today: Optional[date] = None) -> dict:
     except Exception as exc:
         logger.warning(f"nl_config.parse_recurring_command failed ({exc!r}); returning {{}}")
         return {}
+
+
+_STACK_SYSTEM = """\
+You are a habit stack management assistant for a personal task manager.
+
+A habit stack is an ordered chain of 2–3 habits printed together each morning.
+
+Parse the user's command and return JSON:
+
+  "action"       — "create" | "remove" | "list"
+  "habit_names"  — ordered list of habit names in the chain (create only)
+  "inline_specs" — list of {{"name": "...", "quota": N, "window": "week|month"}} for habits
+                   whose quota/window were specified inline; omit specs for habits that
+                   already exist or where the user didn't specify (create only)
+  "anchor_name"  — name of first habit, used to identify the stack (remove only)
+
+Rules:
+- Habit names should be title-cased, short (1–3 words)
+- "then", "→", "->", "+", "followed by" all mean chain connectors
+- "remove", "delete", "break up" → action "remove"
+- "show", "list", "what stacks" → action "list"
+- Anything else → action "create"
+- If a quota is mentioned (e.g. "meditate 5x/week"), include it in inline_specs
+- Maximum 3 habits per stack
+
+Respond with valid JSON only. No explanation, no markdown fences."""
+
+
+def parse_stack_command(text: str) -> dict:
+    """Parse a /stack NL command via Sonnet.
+
+    Returns a dict with at least 'action'. Returns {} on any failure.
+    """
+    try:
+        raw = call(
+            messages=[{"role": "user", "content": text}],
+            system=_STACK_SYSTEM,
+            model=SONNET,
+            max_tokens=256,
+        )
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
+        if not match:
+            raise ValueError(f"no JSON in response: {raw!r}")
+        data = json.loads(match.group())
+        if "action" not in data:
+            raise ValueError(f"missing 'action' field: {data!r}")
+        logger.info(f"nl_config.parse_stack_command: {text!r} → {data}")
+        return data
+    except Exception as exc:
+        logger.warning(f"nl_config.parse_stack_command failed ({exc!r}); returning {{}}")
+        return {}

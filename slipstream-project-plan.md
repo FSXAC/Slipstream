@@ -388,29 +388,30 @@ Telegram message
 - [x] Write `bot/handlers/recurring.py` — NL recurring task management via Claude
 
 ### 4.3 Habit Quota Tracking
-- [ ] Write `agents/habit_tracker.py`:
+- [x] Write `agents/habit_tracker.py`:
   - `log_completion`, `get_progress`, `is_quota_met`, `get_pace`
-- [ ] Window boundary logic: week resets Monday 00:00, month resets 1st
+- [x] Window boundary logic: week resets Monday 00:00, month resets 1st
 
 ### 4.4 Habit Stack Builder
-- [ ] Write `bot/handlers/stacks.py` — manage stacks via NL
-- [ ] Max 3 steps per stack; circular stack detection
-- [ ] Stack handler (Sonnet) resolves habit names to IDs; creates missing habits inline if they don't exist yet
-- [ ] Support both two-step flow (create habits individually, then chain) and one-shot ("morning stack: meditate then journal, 5×/week")
-- [ ] `/stack` with no args → list active stacks
+- [x] Write `bot/handlers/stacks.py` — manage stacks via NL
+- [x] Max 3 steps per stack; circular stack detection
+- [x] Stack handler (Sonnet) resolves habit names to IDs; creates missing habits inline if they don't exist yet
+- [x] Support both two-step flow (create habits individually, then chain) and one-shot ("morning stack: meditate then journal, 5×/week")
+- [x] `/stack` with no args → list active stacks
 
 ### 4.5 Morning Agent — Chain Assembly
-- [ ] Assemble habit chains before selecting standalone tasks
-- [ ] Chains count as their total energy against the budget
-- [ ] Track which habit IDs are covered by a printed stack that day; suppress standalone slip for those habits only
-- [ ] Habit in a stack still fires as standalone on days the stack doesn't print — stack is a print-together hint, not a gate
+- [x] Assemble habit chains before selecting standalone tasks
+- [x] Chains count as their total energy against the budget
+- [x] Track which habit IDs are covered by a printed stack that day; suppress standalone slip for those habits only
+- [x] Habit in a stack still fires as standalone on days the stack doesn't print — stack is a print-together hint, not a gate
 
 ### 4.6 Habit Pace Nudges
-- [ ] Nudge logic in `agents/evening.py`
-- [ ] Evening message includes habit progress when behind pace
+- [x] Nudge logic in `agents/evening.py`
+- [x] Evening message includes habit progress when behind pace
 
 ### 4.7 Weekly Digest (Optional)
-- [ ] Write `agents/digest.py` — Sunday evening; completion rate, carryover avg, habit quota rates
+- [x] Write `agents/digest.py` — Sunday evening; completion rate, carryover avg, habit quota rates
+- [x] `launchd/com.slipstream.digest.plist` installed (Sunday 8pm)
 
 ### Phase 4 Smoke Test
 > Habits and recurring tasks configured entirely via Telegram.

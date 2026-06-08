@@ -7,10 +7,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from tests.helpers import _NoClose
+from agents.habit_tracker import get_window_start as _window_start
 from bot.handlers.habits import (
     _find_habit,
     _progress_str,
-    _window_start,
     habit_cmd,
 )
 from db.models import Habit

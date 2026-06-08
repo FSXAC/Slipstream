@@ -95,6 +95,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/note [text] — print a note slip immediately\n"
         "/habit [command] — manage habits\n"
         "/recurring [command] — manage recurring tasks\n"
+        "/stack [command] — manage habit stacks\n"
         "/ping — check the bot is alive\n"
         "/version — show the bot version\n"
         "/help — show this message\n\n"
@@ -126,7 +127,11 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "`/recurring add pay credit card every month` — add one\n"
         "`/recurring done pay credit card` — mark done \\(advances next due\\)\n"
         "`/recurring pause pay credit card` — pause\n"
-        "`/recurring remove pay credit card` — remove"
+        "`/recurring remove pay credit card` — remove\n\n"
+        "*Habit stacks*\n"
+        "`/stack` — list stacks\n"
+        "`/stack meditate then journal` — chain two habits\n"
+        "`/stack remove meditate` — remove stack starting with a habit"
     )
     await update.message.reply_text(text, parse_mode="Markdown")
 

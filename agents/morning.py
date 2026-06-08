@@ -1,18 +1,30 @@
-"""Live morning agent — selects tasks from SQLite and prints the daily batch.
+"""Live morning agent — selects tasks, habits, and chains for the daily batch.
 
-Energy budget: DAILY_ENERGY_BUDGET pts, hard cap MAX_SLIPS slips.
-Rules:
+Assembly order:
+  1. Habit chains (active stacks whose habits are all printable today)
+  2. Standalone habits not covered by a chain
+  3. High-priority recurring items inside their advance window
+  4. One-off backlog tasks (greedy by priority, under remaining budget)
+
+Energy budget: DAILY_ENERGY_BUDGET pts; hard cap: MAX_SLIPS slips.
+Task selection rules:
   - At least one task with energy_score ≤ 2 (anchor)
   - At most two tasks with energy_score = 5
   - NULL energy treated as DEFAULT_ENERGY_SCORE (3)
+
+After printing, send a Telegram overflow notice if high-priority tasks
+couldn't fit (priority_score ≥ OVERFLOW_PRIORITY_THRESHOLD).
 
 Run directly:  python agents/morning.py
 """
 from __future__ import annotations
 
+import asyncio
+import os
 import sys
 from datetime import date
 from pathlib import Path
+from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -21,24 +33,54 @@ load_dotenv()
 
 from loguru import logger
 
-from agents.printer import check_reachable, print_tasks
+from agents.formatter import render_chain, render_habit, render_oneoff, render_recurring
+from agents.habit_tracker import get_progress, should_print_today
+from agents.printer import check_reachable, print_batch
 from config.log_setup import setup
 from config.settings import (
     DAILY_ENERGY_BUDGET,
     DB_PATH,
     DEFAULT_ENERGY_SCORE,
     MAX_SLIPS,
+    OVERFLOW_PRIORITY_THRESHOLD,
 )
 from db.init import get_connection
 from db.models import Task
-from db.queries import list_tasks_by_status, mark_task_printed
+from db.queries import (
+    get_habit,
+    list_active_habits,
+    list_active_stacks,
+    list_due_soon,
+    list_tasks_by_status,
+    mark_task_printed,
+)
 
+
+# ── Energy helpers ────────────────────────────────────────────────────────────
 
 def _eff_energy(task: Task) -> int:
     return task.energy_score if task.energy_score is not None else DEFAULT_ENERGY_SCORE
 
 
-def select_batch(tasks: list[Task]) -> list[Task]:
+# ── Constraint filtering ──────────────────────────────────────────────────────
+
+def _defer_business_hours(tasks: list[Task], today: date) -> list[Task]:
+    """Remove business-hours tasks on weekends (Sat=5, Sun=6)."""
+    if today.weekday() < 5:
+        return tasks
+    return [
+        t for t in tasks
+        if not (t.constraints and t.constraints.get('type') == 'business_hours')
+    ]
+
+
+# ── Task selection ────────────────────────────────────────────────────────────
+
+def select_batch(
+    tasks: list[Task],
+    budget: int = DAILY_ENERGY_BUDGET,
+    max_slips: int = MAX_SLIPS,
+) -> list[Task]:
     """Select tasks for the morning batch under energy/count constraints.
 
     Returns an ordered list: anchor (lowest energy ≤ 2) first, then
@@ -66,13 +108,12 @@ def select_batch(tasks: list[Task]) -> list[Task]:
         energy_used += _eff_energy(anchor)
 
     for task in candidates:
-        if len(batch) >= MAX_SLIPS:
+        if len(batch) >= max_slips:
             break
         e = _eff_energy(task)
-        if e == 5:
-            if e5_count >= 2:
-                continue
-        if energy_used + e > DAILY_ENERGY_BUDGET:
+        if e == 5 and e5_count >= 2:
+            continue
+        if energy_used + e > budget:
             continue
         batch.append(task)
         energy_used += e
@@ -82,40 +123,183 @@ def select_batch(tasks: list[Task]) -> list[Task]:
     return batch
 
 
-def _defer_business_hours(tasks: list[Task], today: date) -> list[Task]:
-    """Remove business-hours tasks on weekends (Sat=5, Sun=6)."""
-    if today.weekday() < 5:
-        return tasks
+# ── Habit/chain assembly ──────────────────────────────────────────────────────
+
+def _build_chains(conn, today: date) -> tuple[list[tuple], set[str]]:
+    """Return (chain_slips, covered_habit_ids).
+
+    chain_slips: list of (slip_text, None, energy) for each printable stack.
+    covered_habit_ids: habit IDs spoken for by a chain today.
+    """
+    chain_slips = []
+    covered: set[str] = set()
+
+    for stack in list_active_stacks(conn):
+        if not stack.steps:
+            continue
+        habits = [get_habit(conn, hid) for hid in stack.steps]
+        habits = [h for h in habits if h and h.active]
+        if len(habits) != len(stack.steps):
+            continue  # some habits missing/deactivated
+        if not all(should_print_today(conn, h, today) for h in habits):
+            continue
+        slip = render_chain(stack, habits, today)
+        energy = DEFAULT_ENERGY_SCORE * len(habits)
+        chain_slips.append((slip, None, energy))
+        covered.update(h.id for h in habits)
+        logger.info(
+            f'morning: chain — {" → ".join(h.name for h in habits)} ({energy} pts)'
+        )
+
+    return chain_slips, covered
+
+
+def _build_standalone_habits(conn, today: date, covered: set[str]) -> list[tuple]:
+    """Return (slip_text, None, energy) for printable habits not in a chain."""
+    slips = []
+    for habit in list_active_habits(conn):
+        if habit.id in covered:
+            continue
+        if not should_print_today(conn, habit, today):
+            continue
+        done, quota = get_progress(conn, habit, today)
+        slip = render_habit(habit, done, quota, today)
+        slips.append((slip, None, DEFAULT_ENERGY_SCORE))
+        logger.info(f'morning: standalone habit — {habit.name!r} ({done}/{quota})')
+    return slips
+
+
+def _build_recurring_slips(conn, today: date) -> list[tuple]:
+    """Return (slip_text, None, energy) for recurring items in advance window."""
+    from config.settings import MAX_RECURRING_ADVANCE_DAYS
+    slips = []
+    for item in list_due_soon(conn, days_ahead=MAX_RECURRING_ADVANCE_DAYS):
+        slip = render_recurring(item, today)
+        slips.append((slip, None, DEFAULT_ENERGY_SCORE))
+        logger.info(f'morning: recurring — {item.name!r}')
+    return slips
+
+
+# ── Overflow notification ─────────────────────────────────────────────────────
+
+def _overflow_tasks(backlog: list[Task], printed_ids: set[str]) -> list[Task]:
+    """Tasks that didn't make the batch and have high priority."""
     return [
-        t for t in tasks
-        if not (t.constraints and t.constraints.get('type') == 'business_hours')
+        t for t in backlog
+        if t.id not in printed_ids
+        and (
+            (t.priority_score or 0) >= OVERFLOW_PRIORITY_THRESHOLD
+            or t.title.lower().startswith('urgent:')
+        )
     ]
 
 
+async def _send_overflow_async(tasks: list[Task], token: str, chat_id: int) -> None:
+    from telegram import Bot
+    lines = [f"*{len(tasks)} task{'s' if len(tasks) != 1 else ''} couldn't fit today:*"]
+    for t in tasks[:8]:
+        due_str = ''
+        if t.due_date:
+            delta = (t.due_date.date() - date.today()).days
+            if delta <= 0:
+                due_str = ' — due today'
+            elif delta == 1:
+                due_str = ' — due tomorrow'
+        lines.append(f"• {t.title}{due_str}")
+    async with Bot(token) as bot:
+        await bot.send_message(chat_id=chat_id, text='\n'.join(lines), parse_mode='Markdown')
+
+
+def _notify_overflow(tasks: list[Task]) -> None:
+    token = os.getenv('TELEGRAM_TOKEN', '').strip()
+    if not token:
+        logger.warning('morning: overflow notify skipped — TELEGRAM_TOKEN not set')
+        return
+    try:
+        from bot.security import ALLOWED_IDS
+        chat_id = next(iter(ALLOWED_IDS))
+        asyncio.run(_send_overflow_async(tasks, token, chat_id))
+        logger.info(f'morning: overflow notice sent — {len(tasks)} task(s)')
+    except Exception as exc:
+        logger.warning(f'morning: overflow notify failed: {exc!r}')
+
+
+# ── Core run logic ────────────────────────────────────────────────────────────
+
 def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
-    """Core logic: select batch from DB, print, mark printed. Returns True on success."""
+    """Core logic: assemble batch from DB, print, mark printed. Returns True on success."""
     _today = today or date.today()
+
+    # 1. Habit chains
+    chain_slips, covered_habit_ids = _build_chains(conn, _today)
+
+    # 2. Standalone habits
+    habit_slips = _build_standalone_habits(conn, _today, covered_habit_ids)
+
+    # 3. Recurring
+    recurring_slips = _build_recurring_slips(conn, _today)
+
+    # Pre-allocated slots count against the budget before tasks get a look-in
+    pre_allocated = chain_slips + habit_slips + recurring_slips
+    pre_energy = sum(e for _, _, e in pre_allocated)
+    pre_count = len(pre_allocated)
+
+    # 4. Tasks — remaining budget
+    remaining_budget = max(0, DAILY_ENERGY_BUDGET - pre_energy)
+    remaining_slots = max(0, MAX_SLIPS - pre_count)
+
     backlog = list_tasks_by_status(conn, 'backlog')
-    if not backlog:
-        logger.info('morning: backlog empty — nothing to print')
+    if not backlog and not pre_allocated:
+        logger.info('morning: nothing to print')
         return True
 
     backlog = _defer_business_hours(backlog, _today)
-    batch = select_batch(backlog)
-    if not batch:
-        logger.info('morning: select_batch returned empty — nothing to print')
+    task_batch = select_batch(backlog, budget=remaining_budget, max_slips=remaining_slots)
+
+    task_slips = [(render_oneoff(t), t.id, _eff_energy(t)) for t in task_batch]
+
+    all_slips = pre_allocated + task_slips
+    if not all_slips:
+        logger.info('morning: budget exhausted by habits/recurring — no task slots')
         return True
 
-    energy_used = sum(_eff_energy(t) for t in batch)
-    logger.info(f'morning: selected {len(batch)} tasks, {energy_used} energy pts')
+    total_energy = sum(e for _, _, e in all_slips)
+    logger.info(
+        f'morning: {len(all_slips)} slip(s) — '
+        f'{len(chain_slips)} chain(s), {len(habit_slips)} habit(s), '
+        f'{len(recurring_slips)} recurring, {len(task_slips)} task(s) '
+        f'— {total_energy} energy pts'
+    )
 
-    ok = print_tasks(batch, print_type='morning', conn=conn, _printer=_printer)
+    # 5. Print
+    slips = [s for s, _, _ in all_slips]
+    task_ids = [tid for _, tid, _ in all_slips]
+    qr_list = [t.title if tid else None for t, tid in zip(task_batch, [tid for _, tid, _ in task_slips])]
+    # QR only for tasks; habits/recurring/chains get None
+    full_qr = [None] * len(pre_allocated) + [t.title for t in task_batch]
+
+    ok = print_batch(
+        slips,
+        print_type='morning',
+        task_ids=task_ids,
+        conn=conn,
+        qr_data_list=full_qr,
+        _printer=_printer,
+    )
     if not ok:
         return False
 
-    for task in batch:
-        if task.id:
-            mark_task_printed(conn, task.id, 'morning')
+    # 6. Mark tasks printed
+    for t in task_batch:
+        if t.id:
+            mark_task_printed(conn, t.id, 'morning')
+
+    # 7. Overflow notification
+    printed_ids = {t.id for t in task_batch if t.id}
+    overflow = _overflow_tasks(backlog, printed_ids)
+    if overflow:
+        logger.info(f'morning: {len(overflow)} overflow task(s) — notifying')
+        _notify_overflow(overflow)
 
     return True
 

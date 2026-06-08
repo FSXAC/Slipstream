@@ -1,12 +1,13 @@
 """Habit management command handler — /habit."""
 import asyncio
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Optional
 
 from loguru import logger
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from agents.habit_tracker import get_progress, get_window_start, is_quota_met
 from agents.nl_config import parse_habit_command
 from bot.security import authorized
 from db.init import get_connection
@@ -23,18 +24,6 @@ from db.queries import (
 
 
 # ── Window helpers ────────────────────────────────────────────────────────────
-
-def _window_start(habit: Habit, today: date) -> datetime:
-    if habit.window == 'week':
-        monday = today - timedelta(days=today.weekday())
-        return datetime(monday.year, monday.month, monday.day)
-    else:  # month
-        return datetime(today.year, today.month, 1)
-
-
-def _window_label(habit: Habit) -> str:
-    return 'this week' if habit.window == 'week' else 'this month'
-
 
 def _progress_str(done: int, quota: int, window: str) -> str:
     label = 'this week' if window == 'week' else 'this month'
@@ -70,8 +59,7 @@ async def _list_habits(update: Update) -> None:
             return
         lines = [f"*Habits* ({len(habits)} active)"]
         for h in habits:
-            ws = _window_start(h, today)
-            done = count_completions_in_window(conn, h.id, ws)
+            done, quota = get_progress(conn, h, today)
             freq = f"{h.quota}×/{h.window}"
             lines.append(f"• {h.name} — {freq} ({done}/{h.quota})")
     finally:
@@ -182,10 +170,10 @@ async def _done_habit(update: Update, name: str) -> None:
         if not habit:
             await update.message.reply_text(f"No active habit found matching *{name}*.", parse_mode="Markdown")
             return
-        ws = _window_start(habit, today)
+        ws = get_window_start(habit, today)
         with conn:
             log_completion(conn, habit.id, window_start=ws)
-        done = count_completions_in_window(conn, habit.id, ws)
+        done, quota = get_progress(conn, habit, today)
     finally:
         conn.close()
 
