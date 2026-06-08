@@ -20,7 +20,10 @@ MAX_STACK_LENGTH = 3
 # Printer
 PRINTER_IP = ""  # set via .env: PRINTER_IP
 PRINTER_PORT = 9100
-SLIP_WIDTH = 32  # characters at standard 58mm font
+SLIP_WIDTH = 42        # characters at 80mm thermal font
+INTERIOR_WIDTH = 40    # SLIP_WIDTH - 2 (inside the │ borders)
+CONTENT_WIDTH = 38     # INTERIOR_WIDTH - 2 (1-char padding each side)
+MIN_SLIP_LINES = 8     # minimum total lines per slip including borders
 
 # Database
 DB_PATH = Path(__file__).parent.parent / "slipstream.db"

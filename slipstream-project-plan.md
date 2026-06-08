@@ -28,12 +28,12 @@ No AI, no Telegram. Just the core loop.
 
 ### 1.1 Hardware Setup
 - [x] Purchase thermal receipt printer — Rongta RP820 with autocutter
-- [ ] Assign static IP to Rongta RP820 on home router (reserve by MAC address)
-- [ ] Confirm printer is reachable at static IP from mac mini (`ping <printer-ip>`)
-- [ ] Install `python-escpos` and confirm TCP connection on port 9100
-- [ ] Print a test page via `python-escpos` Network driver
+- [ ] Assign static IP to Rongta RP820 on home router (reserve by MAC address) (Deferred until ether is setup, currently testing over USB)
+- [ ] Confirm printer is reachable at static IP from mac mini (`ping <printer-ip>`) (Deferred)
+- [ ] Install `python-escpos` and confirm TCP connection on port 9100 (Done, network connection deferred)
+- [x] Print a test page via `python-escpos` Network driver
 - [ ] Measure printable width in characters at target font size
-- [ ] Test autocutter trigger via ESC/POS `cut()` command
+- [x] Test autocutter trigger via ESC/POS `cut()` command
 
 ### 1.2 Mac Mini Setup (Daily Driver + Server)
 - [ ] Enable SSH remote login (System Settings → Sharing → Remote Login)
@@ -82,28 +82,31 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
 - [x] Table/column names whitelisted against `ALLOWED_TABLES` / `PRAGMA table_info`; all values parameterized
 - [x] `flask>=3.0` added to `requirements.txt` and installed into `.venv`
 
-### 1.4 Slip Formatter
-- [ ] Write `agents/formatter.py` — renders a task/habit/chain as thermal slip text
-- [ ] Implement all slip variants:
-  - [ ] One-off task (with optional due date and constraint warning)
-  - [ ] Carried-over task (with day count)
-  - [ ] Decomposed subtask (with parent reference)
-  - [ ] Habit slip with quota progress bar (`✓✓○○`)
-  - [ ] Habit chain slip (with `↓ then` arrows)
-  - [ ] Recurring maintenance slip (with due date and priority)
-  - [ ] Shopping list slip (consolidated multi-item)
-- [ ] Enforce 58mm width (32-char line limit at standard font)
-- [ ] Add top/bottom padding and divider lines
-- [ ] Handle long titles gracefully (truncate or wrap)
+### 1.4 Slip Formatter ✅ Complete
+- [x] Write `agents/formatter.py` — renders a task/habit/chain as thermal slip text
+- [x] Implement all slip variants:
+  - [x] One-off task (with optional due date and constraint warning)
+  - [x] Carried-over task (with day count)
+  - [x] Decomposed subtask (with parent reference)
+  - [x] Habit slip with quota progress bar (`[####----]`)
+  - [x] Habit chain slip (with `[+]` continuation markers)
+  - [x] Recurring maintenance slip (with due date and priority)
+  - [x] Shopping list slip (consolidated multi-item)
+  - [x] On-demand `IF TIME` slip
+  - [x] Morning batch header slip
+- [x] Enforce 80mm width (42-char line limit — paper is 80mm not 58mm)
+- [x] Box-drawing borders with min-height padding (8 lines)
+- [x] Handle long titles gracefully (word-wrap to 2 lines; hard truncate with `…`)
 
-**Tests:**
-- [ ] Render each slip variant and eyeball output
-- [ ] Confirm no slip exceeds line width
-- [ ] Confirm emojis render correctly on printer (test print each variant)
-- [ ] Test title truncation at boundary lengths
+**Tests (97 passing):**
+- [x] Render each slip variant and eyeball output (`/tmp/slipstream_preview.txt`)
+- [x] Width invariant: every line in every slip asserted at exactly 42 cols
+- [x] Emoji `prints_as` fields hold 42-col invariant
+- [x] Title truncation at boundary lengths
+- [x] `DummyPrinter` mock in `tests/helpers.py` for file-based visual verification
 
 ### 1.5 Print Agent (Static)
-- [ ] Write `agents/printer.py` — connects to Rongta RP820 via TCP (`Network("192.168.x.x", port=9100)`)
+- [ ] Write `agents/printer.py` — connects to Rongta RP820 via USB (`Usb(0x0FE6, 0x811E)`) with a config flag to swap to TCP (`Network(ip, 9100)`) when Ethernet is available
 - [ ] Implement `print_slip(text)` — prints single slip and triggers autocutter
 - [ ] Implement `print_batch(slips)` — prints list of slips with cutter between each
 - [ ] Add network reachability check before attempting print (ping printer IP)

@@ -12,9 +12,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-Slipstream is a Python-based personal task management system that prints daily tasks as thermal receipt slips. The primary output surface is a **Rongta RP820 thermal receipt printer** (58mm width, ~32 chars per line) connected via Ethernet on port 9100. All interaction — task capture, carry-over, config — happens through a **Telegram bot**. Intelligence lives in a **Claude API triage layer**, not at input time.
+Slipstream is a Python-based personal task management system that prints daily tasks as thermal receipt slips. The primary output surface is a **Rongta RP820 thermal receipt printer** (80mm width, 42 chars per line) currently connected via USB (Ethernet planned once a switch is available, port 9100). All interaction — task capture, carry-over, config — happens through a **Telegram bot**. Intelligence lives in a **Claude API triage layer**, not at input time.
 
-The printer is on order and not yet connected. Development and testing should use `agents/formatter.py` output to stdout until hardware is available.
+USB IDs: VENDOR_ID=0x0FE6, PROD_ID=0x811E. Development and testing should use `agents/formatter.py` output to stdout until hardware is needed.
 
 **iMCP is set up** — Apple Calendar, Contacts, and Reminders are available via MCP tools for context-aware features (calendar density for morning batch load, contact lookup, etc.).
 
@@ -106,7 +106,7 @@ python -c "from agents.printer import check_reachable; print(check_reachable())"
 ## Key Architectural Rules
 
 ### Slip formatting
-- **32-char line limit** at standard thermal font (58mm roll)
+- **42-char line limit** at standard thermal font (80mm roll)
 - All slip variants are defined in `agents/formatter.py` — never format slip text inline elsewhere
 - Slip variants: one-off, carried-over, decomposed subtask, habit + progress, habit chain (with `↓ then`), recurring maintenance, on-demand `〔IF TIME〕`, shopping list
 - Emojis in slip text must be tested on physical hardware — not all render correctly
