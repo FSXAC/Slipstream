@@ -70,13 +70,17 @@ def _energy_label(score: int) -> str:
     return f'E={max(1, min(5, score))}'
 
 
-def _habit_slots(completed: int, days_left: int) -> str:
-    """'(X X - - - - -)               3/7  2d left' — always 42 chars."""
-    SLOTS = 7
-    completed = max(0, min(completed, SLOTS))
-    parts = ['X' if i < completed else '-' for i in range(SLOTS)]
+def _habit_slots(completed: int, quota: int, days_left: int) -> str:
+    """'(X X -)               2/3  5d left' — always 42 chars.
+
+    Visual slots match the quota (capped at 7 for display width).
+    The count label always shows the true quota.
+    """
+    display_slots = min(max(quota, 1), 7)
+    completed_clamped = max(0, min(completed, display_slots))
+    parts = ['X' if i < completed_clamped else '-' for i in range(display_slots)]
     slots_str = '(' + ' '.join(parts) + ')'
-    right = f'{completed}/{SLOTS}  {days_left}d left'
+    right = f'{completed}/{quota}  {days_left}d left'
     return _spread(slots_str, right)
 
 
@@ -191,8 +195,13 @@ def render_habit(
     for content in _title_lines(habit.prints_as):
         body.append(content)
     if habit.show_progress:
-        days_left = 7 - today.weekday()  # Monday=0; Sunday → 1d left
-        body.append(_habit_slots(completed, days_left))
+        import calendar as _cal
+        if habit.window == 'week':
+            days_left = 7 - today.weekday()  # Mon=6d, Sun=1d
+        else:
+            last = _cal.monthrange(today.year, today.month)[1]
+            days_left = last - today.day + 1
+        body.append(_habit_slots(completed, window_total, days_left))
     return _slip('HABIT', today, body)
 
 

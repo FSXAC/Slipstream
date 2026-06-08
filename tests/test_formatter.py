@@ -149,35 +149,48 @@ class TestEnergyLabel:
 
 class TestHabitSlots:
     def test_exactly_slip_width(self):
-        assert _display_width(_habit_slots(3, 1)) == SLIP_WIDTH
+        assert _display_width(_habit_slots(3, 5, 1)) == SLIP_WIDTH
 
-    def test_zero_completions(self):
-        result = _habit_slots(0, 7)
+    def test_zero_completions_quota7(self):
+        result = _habit_slots(0, 7, 7)
         assert '(- - - - - - -)' in result
 
-    def test_partial_completions(self):
-        result = _habit_slots(2, 5)
-        assert '(X X - - - - -)' in result
+    def test_partial_completions_quota5(self):
+        # quota=5 → 5 visual slots
+        result = _habit_slots(2, 5, 5)
+        assert '(X X - - -)' in result
 
-    def test_full_completions(self):
-        result = _habit_slots(7, 1)
+    def test_partial_completions_quota3(self):
+        result = _habit_slots(1, 3, 5)
+        assert '(X - -)' in result
+
+    def test_full_completions_quota7(self):
+        result = _habit_slots(7, 7, 1)
         assert '(X X X X X X X)' in result
 
-    def test_over_clamps_to_7(self):
-        result = _habit_slots(10, 2)
-        assert '(X X X X X X X)' in result
+    def test_quota_above_7_caps_visual_at_7(self):
+        # high quota: visual still 7 slots, label shows true quota
+        result = _habit_slots(3, 20, 10)
+        assert '(X X X - - - -)' in result
+        assert '3/20' in result
 
-    def test_completion_count_present(self):
-        assert '3/7' in _habit_slots(3, 4)
+    def test_completion_count_shows_true_quota(self):
+        # completed=3, quota=5 → label 3/5 not 3/7
+        assert '3/5' in _habit_slots(3, 5, 4)
+
+    def test_over_completions_clamped_to_display_slots(self):
+        result = _habit_slots(10, 7, 2)
+        assert '(X X X X X X X)' in result
 
     def test_days_left_present(self):
-        assert '1d left' in _habit_slots(2, 1)
-        assert '7d left' in _habit_slots(0, 7)
+        assert '1d left' in _habit_slots(2, 5, 1)
+        assert '7d left' in _habit_slots(0, 5, 7)
 
     def test_always_slip_width_various(self):
-        for completed in range(8):
-            for days in range(1, 8):
-                assert _display_width(_habit_slots(completed, days)) == SLIP_WIDTH
+        for quota in range(1, 8):
+            for completed in range(quota + 1):
+                for days in range(1, 8):
+                    assert _display_width(_habit_slots(completed, quota, days)) == SLIP_WIDTH
 
 
 # ── _title_lines ──────────────────────────────────────────────────────────────
@@ -383,7 +396,7 @@ class TestRenderHabit:
     def test_slots_shown_when_show_progress(self):
         habit = Habit(name='run', prints_as='RUN', quota=5, window='week', show_progress=True)
         slip = render_habit(habit, completed=3, window_total=5, today=TODAY)
-        assert '(X X X - - - -)' in slip
+        assert '(X X X - -)' in slip
 
     def test_slots_hidden_when_no_show_progress(self):
         habit = Habit(name='run', prints_as='RUN', quota=5, window='week', show_progress=False)
@@ -394,7 +407,7 @@ class TestRenderHabit:
     def test_completion_count_in_slots(self):
         habit = Habit(name='run', prints_as='RUN', quota=5, window='week', show_progress=True)
         slip = render_habit(habit, completed=2, window_total=5, today=TODAY)
-        assert '2/7' in slip
+        assert '2/5' in slip
 
     def test_days_left_in_slots(self):
         # TODAY is Sunday (weekday=6), days_left = 7-6 = 1
