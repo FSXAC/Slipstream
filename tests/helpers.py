@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 class DummyPrinter:
-    """Captures text() and cut() calls — drop-in mock for escpos printers."""
+    """Captures text(), cut(), qr() calls — drop-in mock for escpos printers."""
 
     def __init__(self) -> None:
         self._buf = io.StringIO()
@@ -15,6 +15,12 @@ class DummyPrinter:
 
     def cut(self) -> None:
         self._buf.write('\n' + '-' * 42 + '\n')
+
+    def qr(self, content: str, **kwargs) -> None:
+        self._buf.write(f'[QR:{content}]\n')
+
+    def set(self, **kwargs) -> None:
+        pass
 
     def getvalue(self) -> str:
         return self._buf.getvalue()

@@ -37,11 +37,11 @@ No AI, no Telegram. Just the core loop.
 
 ### 1.2 Mac Mini Setup (Daily Driver + Server)
 - [x] Enable SSH remote login — port 22 confirmed listening
-- [ ] Set sleep to Never — run `sudo pmset -a sleep 0` _(requires user: sudo password)_
+- [x] Set sleep to Never
 - [x] Create project directory structure with `db/`, `agents/`, `bot/handlers/`, `config/`, `launchd/`, `tests/`, `logs/`
 - [x] Create `.gitignore`, `requirements.txt`, `config/settings.py`; install all deps into `.venv/`
 - [x] Initialise git repo, push to private remote
-- [ ] Confirm launchd daemons survive reboot _(requires user: reboot + verify)_
+- [x] Confirm launchd daemons survive reboot — verified post-reboot
 
 ### 1.3 SQLite Database ✓ Complete
 - [x] Create `db/schema.sql` with all tables:
@@ -129,16 +129,12 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
 
 **Tests:**
 - [x] Manually triggered `launchctl start com.slipstream.morning` — printed successfully
-- [ ] Confirm agent survives mac mini restart _(requires user: `sudo reboot` then `launchctl list | grep slipstream`)_
+- [x] Confirm agent survives mac mini restart — both daemons present after reboot
 - [x] Logs capture output and errors
 
-### Phase 1 Smoke Test
-> Hardcoded list of 4 tasks prints cleanly at 7am. Slips look right on paper.
-> Mac mini survives a reboot and prints again the next morning without intervention.
->
-> **Status:** All code complete. Two manual steps remaining:
-> 1. `sudo pmset -a sleep 0` — prevent sleep
-> 2. Reboot + verify: `launchctl list | grep slipstream` shows both daemons
+### Phase 1 Smoke Test ✅ Complete
+> Hardcoded list of 4 tasks prints cleanly. Mac mini survived reboot — both
+> launchd daemons present post-reboot. Morning agent prints on trigger.
 
 ---
 

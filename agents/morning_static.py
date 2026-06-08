@@ -8,7 +8,6 @@ import sys
 from datetime import date
 from pathlib import Path
 
-# Allow direct execution from the project root or agents/ directory
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from dotenv import load_dotenv
@@ -16,7 +15,7 @@ load_dotenv()
 
 from loguru import logger
 
-from agents.formatter import render_morning_header, render_oneoff
+from agents.formatter import render_oneoff
 from agents.printer import check_reachable, print_batch
 from config.settings import DB_PATH
 from db.init import get_connection
@@ -40,14 +39,17 @@ def run() -> None:
         sys.exit(1)
 
     energy_used = sum(t.energy_score or 3 for t in TASKS)
-    slips = [
-        render_morning_header(today, task_count=len(TASKS), energy_used=energy_used, budget=14),
-        *[render_oneoff(t, today=today) for t in TASKS],
-    ]
+    slips = [render_oneoff(t, today=today) for t in TASKS]
+    qr_data_list = [t.title for t in TASKS]
 
     conn = get_connection(DB_PATH)
     try:
-        success = print_batch(slips, print_type='morning', conn=conn)
+        success = print_batch(
+            slips,
+            print_type='morning',
+            conn=conn,
+            qr_data_list=qr_data_list,
+        )
         conn.commit()
     finally:
         conn.close()

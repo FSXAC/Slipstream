@@ -139,7 +139,7 @@ class TestFormatterPrinterIntegration:
     def test_morning_batch_round_trip(self, db_conn, printer, tmp_path):
         """Format a realistic morning batch and print it via DummyPrinter."""
         from datetime import date
-        from agents.formatter import render_morning_header, render_oneoff
+        from agents.formatter import render_oneoff
         from db.models import Task
         from tests.helpers import print_slips_to_file
 
@@ -148,17 +148,18 @@ class TestFormatterPrinterIntegration:
             Task(title='Write tests', energy_score=3, estimated_minutes=30),
             Task(title='Review PRs',  energy_score=2, estimated_minutes=20),
         ]
-        slips = [
-            render_morning_header(today, task_count=2, energy_used=5, budget=14),
-            *[render_oneoff(t, today=today) for t in tasks],
-        ]
+        slips = [render_oneoff(t, today=today) for t in tasks]
+        qr_data_list = [t.title for t in tasks]
 
-        result = print_batch(slips, print_type='morning', conn=db_conn, _printer=printer)
+        result = print_batch(
+            slips, print_type='morning', conn=db_conn,
+            qr_data_list=qr_data_list, _printer=printer,
+        )
         db_conn.commit()
         assert result is True
 
         logs = get_todays_prints(db_conn)
-        assert len(logs) == 3  # header + 2 tasks
+        assert len(logs) == 2
 
         # Write preview file
         out = tmp_path / 'morning_batch.txt'

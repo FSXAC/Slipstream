@@ -4,43 +4,39 @@ import pytest
 from datetime import date, datetime
 
 from agents.formatter import (
-    _bottom_border,
     _detail_line,
     _display_width,
     _energy_label,
-    _header_line,
-    _line,
-    _progress_bar,
-    _separator,
+    _habit_slots,
+    _rule_header,
     _title_lines,
-    _top_border,
     _truncate,
     render_carryover,
     render_chain,
     render_habit,
-    render_morning_header,
     render_ondemand,
     render_oneoff,
     render_recurring,
     render_shopping,
     render_subtask,
 )
-from config.settings import MIN_SLIP_LINES, SLIP_WIDTH
+from config.settings import SLIP_WIDTH
 from db.models import Habit, HabitStack, Recurring, ShoppingItem, Task
 
-TODAY = date(2026, 6, 7)
+TODAY = date(2026, 6, 7)  # Sunday, weekday=6, days_left=1
 
 
 # ── Master invariant ──────────────────────────────────────────────────────────
 
 def assert_valid_slip(slip: str) -> None:
     lines = slip.split('\n')
+    assert len(lines) >= 2, f"slip has only {len(lines)} lines"
+    assert _display_width(lines[0]) == SLIP_WIDTH, (
+        f"header width {_display_width(lines[0])} != {SLIP_WIDTH}: {lines[0]!r}"
+    )
     for i, ln in enumerate(lines):
         w = _display_width(ln)
-        assert w == SLIP_WIDTH, f"line {i}: width {w} != {SLIP_WIDTH}: {ln!r}"
-    assert len(lines) >= MIN_SLIP_LINES, (
-        f"slip has {len(lines)} lines, min is {MIN_SLIP_LINES}"
-    )
+        assert w <= SLIP_WIDTH, f"line {i}: width {w} > {SLIP_WIDTH}: {ln!r}"
 
 
 # ── _display_width ────────────────────────────────────────────────────────────
@@ -62,19 +58,15 @@ class TestDisplayWidth:
         assert _display_width('[ ]') == 3
 
     def test_emoji_is_width_2(self):
-        # U+1F3CB WEIGHT LIFTER — codepoint >= 0x1F000
         assert _display_width('\U0001F3CB') == 2
 
     def test_variation_selector_ignored(self):
-        # U+FE0F (Cf category) adds zero width
         assert _display_width('\U0001F3CB️') == 2
 
     def test_combining_mark_ignored(self):
-        # combining grave accent (Mn) adds zero width
-        assert _display_width('à') == 1
+        assert _display_width('à') == 1
 
     def test_emoji_with_text(self):
-        # U+1F4B3 CREDIT CARD (2) + space (1) + PAY (3) = 6
         assert _display_width('\U0001F4B3 PAY') == 6
 
 
@@ -88,8 +80,7 @@ class TestTruncate:
         assert _truncate('hello', 5) == 'hello'
 
     def test_truncated_ends_with_ellipsis(self):
-        result = _truncate('hello world', 7)
-        assert result.endswith('…')
+        assert _truncate('hello world', 7).endswith('…')
 
     def test_truncated_fits_budget(self):
         for budget in range(3, 15):
@@ -100,35 +91,38 @@ class TestTruncate:
         assert _truncate('abcde', 3) == 'ab…'
 
 
-# ── Border helpers ────────────────────────────────────────────────────────────
+# ── _rule_header ──────────────────────────────────────────────────────────────
 
-class TestBorders:
-    def test_top_border_width(self):
-        assert _display_width(_top_border()) == SLIP_WIDTH
+class TestRuleHeader:
+    def test_exactly_slip_width(self):
+        assert _display_width(_rule_header('TASK', TODAY)) == SLIP_WIDTH
 
-    def test_bottom_border_width(self):
-        assert _display_width(_bottom_border()) == SLIP_WIDTH
+    def test_label_present(self):
+        assert 'TASK' in _rule_header('TASK', TODAY)
 
-    def test_separator_width(self):
-        assert _display_width(_separator()) == SLIP_WIDTH
+    def test_date_present(self):
+        assert '2026-06-07' in _rule_header('TASK', TODAY)
 
-    def test_line_empty_width(self):
-        assert _display_width(_line('')) == SLIP_WIDTH
+    def test_no_date_still_slip_width(self):
+        assert _display_width(_rule_header('TASK', None)) == SLIP_WIDTH
 
-    def test_line_full_content_width(self):
-        assert _display_width(_line('x' * 38)) == SLIP_WIDTH
+    def test_carry_n_label(self):
+        h = _rule_header('CARRY(3)', TODAY)
+        assert 'CARRY(3)' in h
+        assert _display_width(h) == SLIP_WIDTH
 
-    def test_header_line_width(self):
-        content = _header_line('TASK', TODAY)
-        assert _display_width(content) == 38
+    def test_long_label_still_valid(self):
+        h = _rule_header('RECURRING', TODAY)
+        assert _display_width(h) == SLIP_WIDTH
 
-    def test_header_line_contains_date(self):
-        content = _header_line('TASK', TODAY)
-        assert '2026-06-07' in content
+    def test_starts_with_double_dash(self):
+        assert _rule_header('TASK', TODAY).startswith('-- ')
 
-    def test_header_line_no_date(self):
-        content = _header_line('TASK', None)
-        assert _display_width(content) == 38
+    def test_accepts_datetime(self):
+        dt = datetime(2026, 6, 7, 7, 0, 0)
+        h = _rule_header('TASK', dt)
+        assert '2026-06-07' in h
+        assert _display_width(h) == SLIP_WIDTH
 
 
 # ── _energy_label ─────────────────────────────────────────────────────────────
@@ -137,39 +131,53 @@ class TestEnergyLabel:
     def test_all_levels(self):
         for i in range(1, 6):
             label = _energy_label(i)
-            assert label == f'[{i}/5]'
-            assert _display_width(label) == 5
+            assert label == f'E={i}'
+            assert _display_width(label) == 3
 
     def test_clamp_low(self):
-        assert _energy_label(0) == '[1/5]'
+        assert _energy_label(0) == 'E=1'
 
     def test_clamp_high(self):
-        assert _energy_label(9) == '[5/5]'
+        assert _energy_label(9) == 'E=5'
+
+    def test_always_3_chars(self):
+        for i in range(1, 6):
+            assert len(_energy_label(i)) == 3
 
 
-# ── _progress_bar ─────────────────────────────────────────────────────────────
+# ── _habit_slots ──────────────────────────────────────────────────────────────
 
-class TestProgressBar:
-    def test_zero_completed(self):
-        assert _progress_bar(0, 5) == '[----------]'
+class TestHabitSlots:
+    def test_exactly_slip_width(self):
+        assert _display_width(_habit_slots(3, 1)) == SLIP_WIDTH
 
-    def test_fully_completed(self):
-        assert _progress_bar(5, 5) == '[##########]'
+    def test_zero_completions(self):
+        result = _habit_slots(0, 7)
+        assert '(- - - - - - -)' in result
 
-    def test_partial(self):
-        result = _progress_bar(3, 5)
-        assert '#' in result and '-' in result
-        assert len(result) == 12
+    def test_partial_completions(self):
+        result = _habit_slots(2, 5)
+        assert '(X X - - - - -)' in result
 
-    def test_zero_total_no_error(self):
-        assert _progress_bar(0, 0) == '[----------]'
+    def test_full_completions(self):
+        result = _habit_slots(7, 1)
+        assert '(X X X X X X X)' in result
 
-    def test_over_quota_clamps(self):
-        assert _progress_bar(10, 5) == '[##########]'
+    def test_over_clamps_to_7(self):
+        result = _habit_slots(10, 2)
+        assert '(X X X X X X X)' in result
 
-    def test_always_12_chars(self):
-        for n in range(6):
-            assert len(_progress_bar(n, 5)) == 12
+    def test_completion_count_present(self):
+        assert '3/7' in _habit_slots(3, 4)
+
+    def test_days_left_present(self):
+        assert '1d left' in _habit_slots(2, 1)
+        assert '7d left' in _habit_slots(0, 7)
+
+    def test_always_slip_width_various(self):
+        for completed in range(8):
+            for days in range(1, 8):
+                assert _display_width(_habit_slots(completed, days)) == SLIP_WIDTH
 
 
 # ── _title_lines ──────────────────────────────────────────────────────────────
@@ -181,8 +189,8 @@ class TestTitleLines:
         assert lines[0].startswith('[ ] ')
 
     def test_exact_fit_single_line(self):
-        # 34 chars exactly fit with default prefix (38 - 4 = 34)
-        text = 'a' * 34
+        # budget = SLIP_WIDTH - 4 (prefix) = 38 chars
+        text = 'a' * 38
         lines = _title_lines(text)
         assert len(lines) == 1
 
@@ -201,9 +209,9 @@ class TestTitleLines:
         lines = _title_lines('My habit', prefix='[<] ')
         assert lines[0].startswith('[<] ')
 
-    def test_content_fits_in_38_cols(self):
+    def test_content_fits_in_slip_width(self):
         for content in _title_lines('A moderately long title for testing'):
-            assert _display_width(content) <= 38
+            assert _display_width(content) <= SLIP_WIDTH
 
 
 # ── _detail_line ──────────────────────────────────────────────────────────────
@@ -220,13 +228,24 @@ class TestDetailLine:
     def test_score_only(self):
         result = _detail_line(None, 4)
         assert result is not None
-        assert '[4/5]' in result
+        assert 'E=4' in result
 
-    def test_both_present_spread(self):
+    def test_both_present_right_floated(self):
         result = _detail_line(45, 2)
         assert '~45min' in result
-        assert '[2/5]' in result
-        assert _display_width(result) <= 38
+        assert 'E=2' in result
+        assert _display_width(result) == SLIP_WIDTH
+
+    def test_energy_and_time_together(self):
+        result = _detail_line(30, 3)
+        # Both appear, time before energy
+        ti = result.index('~30min')
+        ei = result.index('E=3')
+        assert ti < ei
+
+    def test_right_floated_no_leading_content(self):
+        result = _detail_line(20, 1)
+        assert result.startswith(' ')
 
 
 # ── render_oneoff ─────────────────────────────────────────────────────────────
@@ -241,6 +260,10 @@ class TestRenderOneoff:
     def test_date_in_header(self):
         assert '2026-06-07' in render_oneoff(Task(title='T'), today=TODAY)
 
+    def test_header_starts_with_dashes(self):
+        slip = render_oneoff(Task(title='T'), today=TODAY)
+        assert slip.split('\n')[0].startswith('-- TASK')
+
     def test_checkbox_present(self):
         assert '[ ]' in render_oneoff(Task(title='T'), today=TODAY)
 
@@ -249,13 +272,13 @@ class TestRenderOneoff:
         slip = render_oneoff(task, today=TODAY)
         assert_valid_slip(slip)
         assert '~30min' in slip
-        assert '[3/5]' in slip
+        assert 'E=3' in slip
 
     def test_no_energy_no_time_no_detail_line(self):
         slip = render_oneoff(Task(title='Test task'), today=TODAY)
         assert_valid_slip(slip)
         assert '~' not in slip
-        assert '/5]' not in slip
+        assert 'E=' not in slip
 
     def test_long_title_wraps(self):
         task = Task(title='This is a very long title that must wrap onto a second line')
@@ -275,9 +298,11 @@ class TestRenderOneoff:
         assert_valid_slip(slip)
         assert '!' in slip
 
-    def test_minimum_height(self):
-        slip = render_oneoff(Task(title='Short'), today=TODAY)
-        assert len(slip.split('\n')) >= MIN_SLIP_LINES
+    def test_no_box_drawing_borders(self):
+        slip = render_oneoff(Task(title='T'), today=TODAY)
+        assert '│' not in slip
+        assert '┌' not in slip
+        assert '└' not in slip
 
 
 # ── render_carryover ──────────────────────────────────────────────────────────
@@ -286,20 +311,35 @@ class TestRenderCarryover:
     def test_valid_slip(self):
         assert_valid_slip(render_carryover(Task(title='Carry me over', carryover_count=1), today=TODAY))
 
-    def test_label_is_carry(self):
-        assert 'CARRY' in render_carryover(Task(title='T'), today=TODAY)
+    def test_label_contains_carry_n(self):
+        slip = render_carryover(Task(title='T', carryover_count=2), today=TODAY)
+        assert 'CARRY(3)' in slip
+
+    def test_label_n_is_count_plus_one(self):
+        for count in range(5):
+            slip = render_carryover(Task(title='T', carryover_count=count), today=TODAY)
+            assert f'CARRY({count + 1})' in slip
 
     def test_uses_return_marker(self):
         assert '[<]' in render_carryover(Task(title='T', carryover_count=1), today=TODAY)
 
-    def test_day_count_correct(self):
+    def test_no_day_count_in_body(self):
         slip = render_carryover(Task(title='T', carryover_count=2), today=TODAY)
-        assert 'day 3' in slip
+        body_lines = slip.split('\n')[1:]
+        assert not any('day ' in ln for ln in body_lines)
 
     def test_energy_shown_when_set(self):
         slip = render_carryover(Task(title='T', carryover_count=1, energy_score=4), today=TODAY)
         assert_valid_slip(slip)
-        assert '[4/5]' in slip
+        assert 'E=4' in slip
+
+    def test_time_and_energy_right_floated(self):
+        slip = render_carryover(
+            Task(title='T', carryover_count=1, energy_score=2, estimated_minutes=20),
+            today=TODAY,
+        )
+        detail_line = [ln for ln in slip.split('\n') if '~' in ln][0]
+        assert detail_line.endswith('E=2')
 
 
 # ── render_subtask ────────────────────────────────────────────────────────────
@@ -335,27 +375,43 @@ class TestRenderHabit:
     def test_uses_prints_as_not_name(self):
         habit = Habit(name='run', prints_as='MORNING RUN', quota=5, window='week')
         slip = render_habit(habit, completed=0, window_total=5, today=TODAY)
-        # 'run' appears only inside 'MORNING RUN', not standalone
         assert 'MORNING RUN' in slip
 
     def test_emoji_prints_as_valid_width(self):
         habit = Habit(name='gym', prints_as='\U0001F3CB  GYM SESSION', quota=4, window='week')
         assert_valid_slip(render_habit(habit, completed=2, window_total=4, today=TODAY))
 
-    def test_progress_bar_shown(self):
+    def test_slots_shown_when_show_progress(self):
         habit = Habit(name='run', prints_as='RUN', quota=5, window='week', show_progress=True)
         slip = render_habit(habit, completed=3, window_total=5, today=TODAY)
-        assert '[' in slip and '#' in slip
+        assert '(X X X - - - -)' in slip
 
-    def test_progress_bar_hidden(self):
+    def test_slots_hidden_when_no_show_progress(self):
         habit = Habit(name='run', prints_as='RUN', quota=5, window='week', show_progress=False)
         slip = render_habit(habit, completed=3, window_total=5, today=TODAY)
         assert_valid_slip(slip)
-        assert '3/5 this week' not in slip
+        assert '(X' not in slip
+
+    def test_completion_count_in_slots(self):
+        habit = Habit(name='run', prints_as='RUN', quota=5, window='week', show_progress=True)
+        slip = render_habit(habit, completed=2, window_total=5, today=TODAY)
+        assert '2/7' in slip
+
+    def test_days_left_in_slots(self):
+        # TODAY is Sunday (weekday=6), days_left = 7-6 = 1
+        habit = Habit(name='run', prints_as='RUN', quota=5, window='week', show_progress=True)
+        slip = render_habit(habit, completed=1, window_total=5, today=TODAY)
+        assert '1d left' in slip
 
     def test_label_is_habit(self):
         habit = Habit(name='run', prints_as='RUN', quota=5, window='week')
         assert 'HABIT' in render_habit(habit, completed=0, window_total=5, today=TODAY)
+
+    def test_monday_gives_7d_left(self):
+        monday = date(2026, 6, 8)  # Monday after TODAY (Sunday)
+        habit = Habit(name='run', prints_as='RUN', quota=5, window='week', show_progress=True)
+        slip = render_habit(habit, completed=0, window_total=5, today=monday)
+        assert '7d left' in slip
 
 
 # ── render_chain ──────────────────────────────────────────────────────────────
@@ -375,8 +431,8 @@ class TestRenderChain:
     def test_first_has_checkbox(self, two_habits):
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         slip = render_chain(stack, two_habits, today=TODAY)
-        body_lines = [ln for ln in slip.split('\n') if '[ ]' in ln or '[+]' in ln]
-        assert body_lines[0].lstrip('│ ').startswith('[ ]')
+        body_lines = [ln for ln in slip.split('\n')[1:] if '[ ]' in ln or '[+]' in ln]
+        assert body_lines[0].startswith('[ ]')
 
     def test_subsequent_have_chain_marker(self):
         habits = [
@@ -453,6 +509,11 @@ class TestRenderOndemand:
     def test_checkbox_present(self):
         assert '[ ]' in render_ondemand(Task(title='T'), today=TODAY)
 
+    def test_energy_format(self):
+        slip = render_ondemand(Task(title='T', energy_score=2, estimated_minutes=15), today=TODAY)
+        assert 'E=2' in slip
+        assert '[2/5]' not in slip
+
 
 # ── render_shopping ───────────────────────────────────────────────────────────
 
@@ -470,45 +531,14 @@ class TestRenderShopping:
         assert_valid_slip(slip)
         assert 'nothing' in slip.lower()
 
-    def test_many_items_all_valid_width(self):
+    def test_many_items_all_within_slip_width(self):
         items = [ShoppingItem(title=f'Item {i}') for i in range(12)]
         slip = render_shopping(items, today=TODAY)
         for ln in slip.split('\n'):
-            assert _display_width(ln) == SLIP_WIDTH
-
-    def test_many_items_can_exceed_min_height(self):
-        items = [ShoppingItem(title=f'Item {i}') for i in range(12)]
-        slip = render_shopping(items, today=TODAY)
-        assert len(slip.split('\n')) > MIN_SLIP_LINES
+            assert _display_width(ln) <= SLIP_WIDTH
 
     def test_label_is_shopping(self):
         assert 'SHOPPING' in render_shopping([], today=TODAY)
-
-
-# ── render_morning_header ─────────────────────────────────────────────────────
-
-class TestRenderMorningHeader:
-    def test_valid_slip(self):
-        assert_valid_slip(render_morning_header(TODAY, task_count=5, energy_used=11, budget=14))
-
-    def test_label_is_morning(self):
-        assert 'MORNING' in render_morning_header(TODAY, task_count=5, energy_used=11, budget=14)
-
-    def test_task_count_present(self):
-        assert '6' in render_morning_header(TODAY, task_count=6, energy_used=8, budget=14)
-
-    def test_energy_present(self):
-        slip = render_morning_header(TODAY, task_count=4, energy_used=9, budget=14)
-        assert '9' in slip
-        assert '14' in slip
-
-    def test_accepts_datetime(self):
-        dt = datetime(2026, 6, 7, 7, 0, 0)
-        assert_valid_slip(render_morning_header(dt, task_count=3, energy_used=6, budget=14))
-
-    def test_progress_bar_present(self):
-        slip = render_morning_header(TODAY, task_count=4, energy_used=7, budget=14)
-        assert '[' in slip and '#' in slip
 
 
 # ── DummyPrinter ──────────────────────────────────────────────────────────────
@@ -527,6 +557,18 @@ class TestDummyPrinter:
         p.text('slip')
         p.cut()
         assert '-' * 42 in p.getvalue()
+
+    def test_qr_captured(self):
+        from tests.helpers import DummyPrinter
+        p = DummyPrinter()
+        p.qr('hello world')
+        assert '[QR:hello world]' in p.getvalue()
+
+    def test_set_is_noop(self):
+        from tests.helpers import DummyPrinter
+        p = DummyPrinter()
+        p.set(align='left')
+        assert p.getvalue() == ''
 
     def test_save_writes_file(self, tmp_path):
         from tests.helpers import DummyPrinter
