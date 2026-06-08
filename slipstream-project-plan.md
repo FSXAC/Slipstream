@@ -36,12 +36,12 @@ No AI, no Telegram. Just the core loop.
 - [x] Test autocutter trigger via ESC/POS `cut()` command
 
 ### 1.2 Mac Mini Setup (Daily Driver + Server)
-- [ ] Enable SSH remote login (System Settings → Sharing → Remote Login)
-- [ ] Set sleep to Never (System Settings → Battery → prevent sleep)
+- [x] Enable SSH remote login — port 22 confirmed listening
+- [ ] Set sleep to Never — run `sudo pmset -a sleep 0` _(requires user: sudo password)_
 - [x] Create project directory structure with `db/`, `agents/`, `bot/handlers/`, `config/`, `launchd/`, `tests/`, `logs/`
 - [x] Create `.gitignore`, `requirements.txt`, `config/settings.py`; install all deps into `.venv/`
 - [x] Initialise git repo, push to private remote
-- [ ] Confirm launchd daemons run without interfering with desktop session (background only, no UI focus)
+- [ ] Confirm launchd daemons survive reboot _(requires user: reboot + verify)_
 
 ### 1.3 SQLite Database ✓ Complete
 - [x] Create `db/schema.sql` with all tables:
@@ -120,21 +120,25 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
 - [x] `task_ids` paired correctly with log entries
 - [x] Formatter + printer integration round-trip with `DummyPrinter`
 
-### 1.6 launchd Scheduling ✅ Plists written — install step requires user action
+### 1.6 launchd Scheduling ✅ Installed and tested
 - [x] Write `launchd/com.slipstream.morning.plist` — triggers `morning_static.py` at 7am daily
 - [x] Write `launchd/com.slipstream.evening.plist` — triggers `evening.py` at 9pm (stub until Phase 2.5)
-- [ ] Install both plists to `~/Library/LaunchAgents/` _(user action required)_
-- [ ] Confirm agents run on schedule via `launchctl` _(user action required)_
+- [x] Install both plists to `~/Library/LaunchAgents/`
+- [x] Morning agent manually triggered and confirmed print — "4 tasks, 8 energy pts" in log
 - [x] Add logging to `/tmp/slipstream-morning.log` and `/tmp/slipstream-evening.log`
 
 **Tests:**
-- [ ] Manually trigger morning agent via `launchctl start com.slipstream.morning` and confirm print _(user action)_
-- [ ] Confirm agent survives mac mini restart _(user action)_
-- [ ] Confirm logs capture output and errors
+- [x] Manually triggered `launchctl start com.slipstream.morning` — printed successfully
+- [ ] Confirm agent survives mac mini restart _(requires user: `sudo reboot` then `launchctl list | grep slipstream`)_
+- [x] Logs capture output and errors
 
 ### Phase 1 Smoke Test
 > Hardcoded list of 4 tasks prints cleanly at 7am. Slips look right on paper.
 > Mac mini survives a reboot and prints again the next morning without intervention.
+>
+> **Status:** All code complete. Two manual steps remaining:
+> 1. `sudo pmset -a sleep 0` — prevent sleep
+> 2. Reboot + verify: `launchctl list | grep slipstream` shows both daemons
 
 ---
 
