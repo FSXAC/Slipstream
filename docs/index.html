@@ -28,7 +28,7 @@
        RESET
        ================================================================ */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; overflow-x: hidden; }
     body {
       background: var(--bg);
       color: var(--fg);
@@ -36,6 +36,7 @@
       font-size: 16px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
 
     /* ================================================================
@@ -51,6 +52,7 @@
       white-space: pre;
       vertical-align: top;
       box-shadow: 3px 3px 0 var(--rule);
+      flex-shrink: 0;
     }
     .slip--lg {
       font-size: 0.85rem;
@@ -367,6 +369,77 @@
         border-bottom: 1px solid var(--fg);
       }
       .timeline__step:last-child { border-bottom: none; }
+
+      /* Slip rows scroll horizontally on mobile instead of overflowing */
+      .hero__slips,
+      .slip-col,
+      .decompose__slips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 0.25rem;
+        max-width: 100%;
+      }
+    }
+
+    /* ================================================================
+       ANIMATIONS
+       ================================================================ */
+
+    /* Hero entrance — plays on page load, no JS needed */
+    @keyframes fade-up {
+      from { opacity: 0; transform: translateY(22px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slip-print {
+      from { opacity: 0; transform: translateY(-10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .hero__title {
+      opacity: 0;
+      animation: fade-up 0.65s ease 0.1s forwards;
+    }
+    .hero__sub {
+      opacity: 0;
+      animation: fade-up 0.65s ease 0.35s forwards;
+    }
+    .hero__slips .slip:nth-child(1) { opacity: 0; animation: slip-print 0.4s ease 0.75s forwards; }
+    .hero__slips .slip:nth-child(2) { opacity: 0; animation: slip-print 0.4s ease 0.95s forwards; }
+    .hero__slips .slip:nth-child(3) { opacity: 0; animation: slip-print 0.4s ease 1.15s forwards; }
+    .hero__slips .slip:nth-child(4) { opacity: 0; animation: slip-print 0.4s ease 1.35s forwards; }
+
+    /* Scroll-triggered: elements start invisible and transition in on observe */
+    .anim {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 0.55s ease, transform 0.55s ease;
+    }
+    .anim.is-visible {
+      opacity: 1;
+      transform: none;
+    }
+    .anim--d1 { transition-delay: 0.10s; }
+    .anim--d2 { transition-delay: 0.20s; }
+    .anim--d3 { transition-delay: 0.30s; }
+    .anim--d4 { transition-delay: 0.40s; }
+    .anim--d5 { transition-delay: 0.50s; }
+
+    /* Respect prefers-reduced-motion */
+    @media (prefers-reduced-motion: reduce) {
+      .hero__title, .hero__sub,
+      .hero__slips .slip:nth-child(1),
+      .hero__slips .slip:nth-child(2),
+      .hero__slips .slip:nth-child(3),
+      .hero__slips .slip:nth-child(4) {
+        opacity: 1;
+        animation: none;
+      }
+      .anim {
+        opacity: 1;
+        transform: none;
+        transition: none;
+      }
     }
   </style>
 </head>
@@ -421,14 +494,14 @@ Pay property tax
      ================================================================ -->
 <section class="section">
 
-  <div class="label">-- 01 / THE MORNING BATCH</div>
+  <div class="label anim">-- 01 / THE MORNING BATCH</div>
 
   <div class="split">
     <div>
-      <div class="display">
+      <div class="display anim anim--d1">
         Assembled<br>overnight.<br>Printed<br>at 7am.
       </div>
-      <p class="body">
+      <p class="body anim anim--d2">
         The morning agent builds each day's batch from your backlog,
         habits, and recurring tasks — energy-budgeted at 14 points,
         hard-capped at 8 slips. Habit chains assemble first.
@@ -437,19 +510,19 @@ Pay property tax
       </p>
     </div>
     <div class="slip-col">
-      <div class="slip">-- TASK ----------------------- 2026-06-08
+      <div class="slip anim anim--d2">-- TASK ----------------------- 2026-06-08
 Call immunologist re: referral
                                ~15min  E=2</div>
-      <div class="slip">-- HABIT ---------------------- 2026-06-08
+      <div class="slip anim anim--d3">-- HABIT ---------------------- 2026-06-08
 Gym session
 (X X X -)                     3/4  7d left</div>
-      <div class="slip">-- CARRY(2) ------------------- 2026-06-08
+      <div class="slip anim anim--d3">-- CARRY(2) ------------------- 2026-06-08
 [&lt;] Buy mattress protector
                                        E=1</div>
-      <div class="slip">-- RECURRING ------------------ 2026-06-08
+      <div class="slip anim anim--d4">-- RECURRING ------------------ 2026-06-08
 Pay property tax
     due 2026-07-22                     [!]</div>
-      <div class="slip">-- IF TIME -------------------- 2026-06-08
+      <div class="slip anim anim--d5">-- IF TIME -------------------- 2026-06-08
 Model kit session</div>
     </div>
   </div>
@@ -462,13 +535,13 @@ Model kit session</div>
      ================================================================ -->
 <section class="section section--invert">
 
-  <div class="label">-- 02 / COMPLETION</div>
+  <div class="label anim">-- 02 / COMPLETION</div>
 
   <div class="statement">
-    <div class="display">
+    <div class="display anim anim--d1">
       Throw it<br>in the bin.
     </div>
-    <p class="body">
+    <p class="body anim anim--d2">
       Completing a task is a physical act. Discard the slip — done.
       No second step, no app to open. The default at 10pm is
       complete: you only reach for your phone when something isn't finished.
@@ -483,19 +556,19 @@ Model kit session</div>
      ================================================================ -->
 <section class="section">
 
-  <div class="label">-- 03 / CAPTURE</div>
+  <div class="label anim">-- 03 / CAPTURE</div>
 
   <div class="split">
     <div>
-      <div class="display">
+      <div class="display anim anim--d1">
         Say it<br>naturally.
       </div>
-      <p class="body">
+      <p class="body anim anim--d2">
         Send anything to the Telegram bot — plain text becomes a task.
         No forms, no categories, no priorities at input time.
         Intelligence lives in the middle layer.
       </p>
-      <p class="body">
+      <p class="body anim anim--d3">
         Prefix <code>buy:</code> for the shopping list.
         <code>i:</code> to print an if-time slip right now.
         <code>breakdown:</code> to decompose a big task into subtasks.
@@ -503,7 +576,7 @@ Model kit session</div>
       </p>
     </div>
     <div>
-      <div class="tg">
+      <div class="tg anim anim--d2">
         <div class="tg__label">you</div>
         <div class="tg__you">call the dentist tomorrow, business hours only</div>
         <div class="tg__label">slipstream</div>
@@ -533,10 +606,10 @@ Model kit session</div>
      ================================================================ -->
 <section class="section">
 
-  <div class="label">-- 04 / INTELLIGENCE</div>
+  <div class="label anim">-- 04 / INTELLIGENCE</div>
 
-  <div class="display">Big tasks<br>arrive small.</div>
-  <p class="body">
+  <div class="display anim anim--d1">Big tasks<br>arrive small.</div>
+  <p class="body anim anim--d2">
     Vague or large tasks are decomposed before they reach the printer.
     Each subtask is atomic — completable in a single day.
     The batch never prints something you can't actually finish.
@@ -545,18 +618,18 @@ Model kit session</div>
   </p>
 
   <div class="decompose">
-    <div class="decompose__input">breakdown: clean the whole apartment</div>
-    <span class="decompose__arrow">↓</span>
+    <div class="decompose__input anim anim--d3">breakdown: clean the whole apartment</div>
+    <span class="decompose__arrow anim anim--d4">↓</span>
     <div class="decompose__slips">
-      <div class="slip">-- SUBTASK -------------------- 2026-06-08
+      <div class="slip anim anim--d3">-- SUBTASK -------------------- 2026-06-08
 re: apt clean
 Clean kitchen
                                ~30min  E=2</div>
-      <div class="slip">-- SUBTASK -------------------- 2026-06-08
+      <div class="slip anim anim--d4">-- SUBTASK -------------------- 2026-06-08
 re: apt clean
 Clean living room
                                ~30min  E=2</div>
-      <div class="slip">-- SUBTASK -------------------- 2026-06-08
+      <div class="slip anim anim--d5">-- SUBTASK -------------------- 2026-06-08
 re: apt clean
 Clean bedroom
                                ~20min  E=1</div>
@@ -571,18 +644,18 @@ Clean bedroom
      ================================================================ -->
 <section class="section">
 
-  <div class="label">-- 05 / HABITS &amp; CHAINS</div>
+  <div class="label anim">-- 05 / HABITS &amp; CHAINS</div>
 
   <div class="split split--flip">
     <div>
-      <div class="display">
+      <div class="display anim anim--d1">
         New habits<br>anchor to<br>existing ones.
       </div>
-      <p class="body">
+      <p class="body anim anim--d2">
         Stacked habits print as a single chained slip.
         One slip. One sequence. Built-in momentum.
       </p>
-      <p class="body">
+      <p class="body anim anim--d3">
         Habits are quota-tracked weekly or monthly.
         Pace is checked each morning — printed when behind,
         suppressed when ahead.
@@ -591,11 +664,11 @@ Clean bedroom
       </p>
     </div>
     <div class="slip-col">
-      <div class="slip slip--lg">-- CHAIN ---------------------- 2026-06-08
+      <div class="slip slip--lg anim anim--d2">-- CHAIN ---------------------- 2026-06-08
 Morning coffee
 [+] Meditate (10 min)
 [+] Journal (5 min)</div>
-      <div class="slip">-- HABIT ---------------------- 2026-06-08
+      <div class="slip anim anim--d3">-- HABIT ---------------------- 2026-06-08
 Gym session
 (X X X -)                     3/4  7d left</div>
     </div>
@@ -609,14 +682,14 @@ Gym session
      ================================================================ -->
 <section class="section">
 
-  <div class="label">-- 06 / THE LOOP</div>
+  <div class="label anim">-- 06 / THE LOOP</div>
 
   <div class="split">
     <div>
-      <div class="display">
+      <div class="display anim anim--d1">
         9:00 pm.<br>One message.<br>Tap or ignore.
       </div>
-      <p class="body">
+      <p class="body anim anim--d2">
         The evening agent checks what printed that morning.
         One Telegram message with inline buttons for any unfinished tasks.
         Tap to carry over. Ignore — they auto-close as done at 10pm.
@@ -624,7 +697,7 @@ Gym session
       </p>
     </div>
     <div>
-      <div class="tg">
+      <div class="tg anim anim--d2">
         <div class="tg__label">slipstream — 9:00 pm</div>
         <div class="tg__bot">Today's tasks — carry any over?
 
@@ -645,17 +718,17 @@ run:  (X - -)    1/3 — falling behind</div>
   </div>
 
   <div class="timeline">
-    <div class="timeline__step">
+    <div class="timeline__step anim anim--d1">
       <div class="timeline__time">7:00 AM</div>
       <div class="timeline__heading">PRINT</div>
       <div class="timeline__desc">Batch assembled and printed. Slips on the fridge.</div>
     </div>
-    <div class="timeline__step">
+    <div class="timeline__step anim anim--d2">
       <div class="timeline__time">DURING THE DAY</div>
       <div class="timeline__heading">DISCARD</div>
       <div class="timeline__desc">Done tasks go in the bin. Completed. No app needed.</div>
     </div>
-    <div class="timeline__step">
+    <div class="timeline__step anim anim--d3">
       <div class="timeline__time">9:00 PM</div>
       <div class="timeline__heading">CARRY OVER</div>
       <div class="timeline__desc">Bot checks what's left. Tap to carry. Ignore = done by 10pm.</div>
@@ -670,25 +743,38 @@ run:  (X - -)    1/3 — falling behind</div>
      ================================================================ -->
 <footer>
 
-  <blockquote class="footer__quote">
+  <blockquote class="footer__quote anim">
     "A system that knows you well enough to hand you
     the right 5 things every morning on a piece of paper —
     and gets out of the way for the rest of the day."
   </blockquote>
 
-  <div class="footer__meta">
+  <div class="footer__meta anim anim--d1">
     Python · SQLite · Claude API (Haiku + Sonnet) · python-telegram-bot<br>
     Rongta RP820 thermal printer · macOS launchd · 422 tests
   </div>
 
-  <div class="footer__links">
+  <div class="footer__links anim anim--d2">
     <a href="https://github.com/FSXAC/Slipstream">→ GitHub</a>
     <a href="https://github.com/FSXAC/Slipstream#readme">→ README</a>
   </div>
 
-  <div class="footer__rule">-- SLIPSTREAM ----------------------------------------------------------------</div>
+  <div class="footer__rule anim anim--d3">-- SLIPSTREAM ----------------------------------------------------------------</div>
 
 </footer>
+
+<script>
+  const io = new IntersectionObserver(
+    entries => entries.forEach(e => {
+      if (e.isIntersecting) {
+        e.target.classList.add('is-visible');
+        io.unobserve(e.target);
+      }
+    }),
+    { threshold: 0.1, rootMargin: '0px 0px -32px 0px' }
+  );
+  document.querySelectorAll('.anim').forEach(el => io.observe(el));
+</script>
 
 </body>
 </html>
