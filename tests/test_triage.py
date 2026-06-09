@@ -1,4 +1,5 @@
 """Tests for agents/triage.py — score_energy, decompose_task, check_duplicate, parse_constraint_tag, extract_from_ramble."""
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -277,25 +278,27 @@ def test_check_duplicate_sends_backlog_titles_to_api():
 # ── triage_task combined call ─────────────────────────────────────────────────
 
 def test_triage_task_returns_all_fields():
-    response = '{"title": "Pay Mastercard", "energy_score": 1, "estimated_minutes": 5, "due_date": null, "note": null}'
+    response = '{"title": "Pay Mastercard", "energy_score": 1, "estimated_minutes": 5, "due_date": null, "note": null, "constraint_type": null, "constraint_note": null}'
     with _mock_call(response):
-        title, energy, minutes, due, note = triage_task("Pay Mastercard")
+        title, energy, minutes, due, note, constraint = triage_task("Pay Mastercard")
     assert title == "Pay Mastercard"
     assert energy == 1
     assert minutes == 5
     assert due is None
     assert note is None
+    assert constraint is None
 
 
 def test_triage_task_normalises_nl_title():
-    response = '{"title": "Go for a run", "energy_score": 5, "estimated_minutes": 60, "due_date": "2026-06-09", "note": "tomorrow"}'
+    response = '{"title": "Go for a run", "energy_score": 5, "estimated_minutes": 60, "due_date": "2026-06-09", "note": "tomorrow", "constraint_type": null, "constraint_note": null}'
     with _mock_call(response):
         from datetime import date
-        title, energy, minutes, due, note = triage_task("I want to go on a run tomorrow", today=date(2026, 6, 8))
+        title, energy, minutes, due, note, constraint = triage_task("I want to go on a run tomorrow", today=date(2026, 6, 8))
     assert title == "Go for a run"
     assert energy == 5
     assert due == date(2026, 6, 9)
     assert note == "tomorrow"
+    assert constraint is None
 
 
 def test_triage_task_preserves_urgent_prefix():
@@ -307,10 +310,11 @@ def test_triage_task_preserves_urgent_prefix():
 
 def test_triage_task_api_failure_returns_original_text():
     with patch("agents.triage.call", side_effect=RuntimeError("timeout")):
-        title, energy, minutes, due, note = triage_task("Some task")
+        title, energy, minutes, due, note, constraint = triage_task("Some task")
     assert title == "Some task"
     assert energy is None
     assert due is None
+    assert constraint is None
 
 
 def test_triage_task_invalid_energy_raises_and_falls_back():
@@ -322,12 +326,13 @@ def test_triage_task_invalid_energy_raises_and_falls_back():
 
 
 def test_triage_task_invalid_due_date_is_ignored():
-    response = '{"title": "Call dentist", "energy_score": 1, "estimated_minutes": 15, "due_date": "not-a-date", "note": "sometime"}'
+    response = '{"title": "Call dentist", "energy_score": 1, "estimated_minutes": 15, "due_date": "not-a-date", "note": "sometime", "constraint_type": null, "constraint_note": null}'
     with _mock_call(response):
-        title, energy, minutes, due, note = triage_task("Call dentist sometime")
+        title, energy, minutes, due, note, constraint = triage_task("Call dentist sometime")
     assert title == "Call dentist"
     assert due is None
     assert note == "sometime"
+    assert constraint is None
 
 
 def test_triage_task_passes_today_in_content():
@@ -357,6 +362,35 @@ def test_triage_task_uses_haiku_model():
 
     from agents.claude_client import HAIKU
     assert captured["model"] == HAIKU
+
+
+def test_triage_task_nl_business_hours_constraint():
+    response = '{"title": "Call dentist", "energy_score": 1, "estimated_minutes": 15, "due_date": "2026-06-09", "note": "tomorrow", "constraint_type": "business_hours", "constraint_note": "Mon–Fri 9am–5pm"}'
+    with _mock_call(response):
+        title, energy, minutes, due, note, constraint = triage_task("Call dentist tomorrow, business hours only", today=date(2026, 6, 8))
+    assert title == "Call dentist"
+    assert constraint == {"type": "business_hours", "note": "Mon–Fri 9am–5pm"}
+
+
+def test_triage_task_nl_weekend_only_constraint():
+    response = '{"title": "Buy groceries", "energy_score": 2, "estimated_minutes": 45, "due_date": null, "note": null, "constraint_type": "weekend_only", "constraint_note": null}'
+    with _mock_call(response):
+        title, energy, minutes, due, note, constraint = triage_task("Buy groceries, weekends only")
+    assert constraint == {"type": "weekend_only"}
+    assert "note" not in constraint
+
+
+def test_triage_task_no_constraint_when_not_explicit():
+    response = '{"title": "Call dentist", "energy_score": 1, "estimated_minutes": 15, "due_date": null, "note": null, "constraint_type": null, "constraint_note": null}'
+    with _mock_call(response):
+        title, energy, minutes, due, note, constraint = triage_task("Call dentist")
+    assert constraint is None
+
+
+def test_triage_task_constraint_null_on_fallback():
+    with patch("agents.triage.call", side_effect=RuntimeError("API down")):
+        title, energy, minutes, due, note, constraint = triage_task("Call dentist business hours only")
+    assert constraint is None
 
 
 # ── parse_constraint_tag ──────────────────────────────────────────────────────

@@ -89,12 +89,15 @@ Given a task message and today's date, return JSON with:
   "estimated_minutes" — integer estimate of completion time, or null
   "due_date"          — YYYY-MM-DD if a deadline or timeframe was mentioned, else null
   "note"              — brief scheduling label shown to the user (e.g. "tomorrow", "this week"), else null
+  "constraint_type"   — one of: "business_hours", "weekend_only", "weekday_only", "custom_window", or null
+  "constraint_note"   — human-readable window description when constraint_type is set, else null
 
 Title rules:
 - Strip intent phrases: "I want to", "I need to", "remind me to", "I should", "I'm going to", etc.
 - Use imperative form: "Go for a run" not "I want to go on a run"
 - Preserve any leading prefix like "urgent:" exactly as-is
 - If already a clean imperative with no filler or time reference, return as-is
+- Strip explicit constraint phrases from the title (e.g. "business hours only", "weekdays only")
 
 Energy scale:
   1 = trivial  (< 5 min, pay a bill, send a reply, quick lookup)
@@ -112,17 +115,34 @@ Due date rules — derive from today's date:
 - "by [weekday]" / "on [weekday]" → next upcoming occurrence of that weekday
 - Vague ("soon", "eventually") or no time reference → null
 
+Constraint rules — only set constraint_type when the user EXPLICITLY mentions timing restrictions:
+- "business hours", "during business hours", "office hours", "business hours only" → business_hours
+- "weekdays only", "only on weekdays", "on a weekday" → weekday_only
+- "weekends only", "only on weekends", "on a weekend" → weekend_only
+- Custom window like "before 10am", "after 6pm" → custom_window with window as constraint_note
+- DO NOT infer from task type alone — "call dentist" is NOT business_hours unless user says so
+- Time references ("this weekend", "by Friday") affect due_date only — they are NOT constraints
+- If business_hours and no custom window given, set constraint_note to "Mon–Fri 9am–5pm"
+- If weekend_only or weekday_only, set constraint_note to null
+
+Examples:
+  "call dentist tomorrow, business hours only" → title: "Call dentist", due_date: tomorrow, constraint_type: "business_hours", constraint_note: "Mon–Fri 9am–5pm"
+  "pay rent this weekend" → title: "Pay rent", due_date: this Saturday, constraint_type: null
+  "buy groceries, weekends only" → title: "Buy groceries", constraint_type: "weekend_only", constraint_note: null
+  "call dentist" → title: "Call dentist", constraint_type: null
+
 Respond with valid JSON only. No explanation, no markdown fences."""
 
 
 def triage_task(
     text: str,
     today: Optional[date] = None,
-) -> tuple[str, Optional[int], Optional[int], Optional[date], Optional[str]]:
-    """Single Haiku call: normalise title, score energy, extract scheduling.
+) -> tuple[str, Optional[int], Optional[int], Optional[date], Optional[str], Optional[dict]]:
+    """Single Haiku call: normalise title, score energy, extract scheduling + constraints.
 
-    Returns (clean_title, energy_score, estimated_minutes, due_date, note).
-    Falls back to (text, None, None, None, None) on any failure so capture is
+    Returns (clean_title, energy_score, estimated_minutes, due_date, note, constraint).
+    constraint is a dict like {"type": "business_hours", "note": "Mon–Fri 9am–5pm"} or None.
+    Falls back to (text, None, None, None, None, None) on any failure so capture is
     never blocked.
     """
     _today = today or date.today()
@@ -132,7 +152,7 @@ def triage_task(
             messages=[{"role": "user", "content": content}],
             system=_TRIAGE_SYSTEM,
             model=HAIKU,
-            max_tokens=192,
+            max_tokens=256,
         )
         match = re.search(r"\{[^{}]*\}", raw, re.DOTALL)
         if not match:
@@ -158,16 +178,25 @@ def triage_task(
             except ValueError:
                 logger.warning(f'triage_task: invalid due_date {due_raw!r} — ignoring')
 
+        constraint: Optional[dict] = None
+        ctype = data.get("constraint_type") or None
+        if ctype:
+            cnote = data.get("constraint_note") or None
+            constraint = {"type": ctype}
+            if cnote:
+                constraint["note"] = cnote
+
         mins_str = f"~{minutes}min" if minutes else "?"
         logger.info(
             f'triage_task: {text!r} → title={clean!r} E={energy} {mins_str}'
             + (f' due={due} note={note!r}' if due or note else '')
+            + (f' constraint={constraint!r}' if constraint else '')
         )
-        return clean, energy, minutes, due, note
+        return clean, energy, minutes, due, note, constraint
 
     except Exception as exc:
         logger.warning(f"triage_task failed ({exc!r}); leaving metadata NULL")
-        return text, None, None, None, None
+        return text, None, None, None, None, None
 
 
 _DEDUP_SYSTEM = """\

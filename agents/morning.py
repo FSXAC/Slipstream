@@ -33,7 +33,7 @@ load_dotenv()
 
 from loguru import logger
 
-from agents.formatter import render_chain, render_habit, render_oneoff, render_recurring
+from agents.formatter import render_chain, render_habit, render_oneoff, render_recurring, render_subtask
 from agents.habit_tracker import get_progress, should_print_today
 from agents.printer import check_reachable, print_batch
 from config.log_setup import setup
@@ -48,6 +48,7 @@ from db.init import get_connection
 from db.models import Task
 from db.queries import (
     get_habit,
+    get_task,
     list_active_habits,
     list_active_stacks,
     list_due_soon,
@@ -121,6 +122,17 @@ def select_batch(
             e5_count += 1
 
     return batch
+
+
+# ── Task slip rendering ───────────────────────────────────────────────────────
+
+def _render_task_slip(task: Task, conn, today: date) -> str:
+    """Render a task as SUBTASK slip if it has a parent, else TASK slip."""
+    if task.parent_id:
+        parent = get_task(conn, task.parent_id)
+        if parent:
+            return render_subtask(task, parent.title, today)
+    return render_oneoff(task, today)
 
 
 # ── Habit/chain assembly ──────────────────────────────────────────────────────
@@ -256,7 +268,7 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     backlog = _defer_business_hours(backlog, _today)
     task_batch = select_batch(backlog, budget=remaining_budget, max_slips=remaining_slots)
 
-    task_slips = [(render_oneoff(t), t.id, _eff_energy(t)) for t in task_batch]
+    task_slips = [(_render_task_slip(t, conn, _today), t.id, _eff_energy(t)) for t in task_batch]
 
     all_slips = pre_allocated + task_slips
     if not all_slips:

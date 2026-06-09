@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from agents.morning import _defer_business_hours, _eff_energy, select_batch, _run_with_conn
+from agents.morning import _defer_business_hours, _eff_energy, _render_task_slip, select_batch, _run_with_conn
 from config.settings import DAILY_ENERGY_BUDGET, DEFAULT_ENERGY_SCORE, MAX_SLIPS
 from db.models import Task
 from db.queries import create_task, list_tasks_by_status
@@ -203,3 +203,41 @@ def test_run_with_conn_defers_biz_hours_on_weekend(db_conn):
     titles = {t.title for t in printed}
     assert 'Call bank' not in titles
     assert 'Buy groceries' in titles
+
+
+# ── _render_task_slip subtask rendering ───────────────────────────────────────
+
+def test_render_task_slip_subtask_with_parent(db_conn):
+    """Subtask with existing parent renders as a SUBTASK slip (contains 're:' line)."""
+    parent = Task(title='Clean the apartment', status='cancelled')
+    create_task(db_conn, parent)
+    db_conn.commit()
+
+    child = Task(title='Vacuum living room', status='backlog', parent_id=parent.id)
+    create_task(db_conn, child)
+    db_conn.commit()
+
+    slip = _render_task_slip(child, db_conn, MONDAY)
+    assert 're: Clean the apartment' in slip or 'Clean the apartment' in slip
+    assert 'SUBTASK' in slip
+
+
+def test_render_task_slip_subtask_missing_parent_falls_back(db_conn):
+    """Subtask with a non-existent parent_id falls back to a plain TASK slip."""
+    # Don't insert into DB — parent_id doesn't exist, get_task returns None
+    child = Task(title='Vacuum living room', status='backlog', parent_id='nonexistent-id')
+
+    slip = _render_task_slip(child, db_conn, MONDAY)
+    assert 'TASK' in slip
+    assert 'SUBTASK' not in slip
+
+
+def test_render_task_slip_no_parent_renders_oneoff(db_conn):
+    """Task with no parent renders as a plain TASK slip."""
+    task = Task(title='Buy milk', status='backlog')
+    create_task(db_conn, task)
+    db_conn.commit()
+
+    slip = _render_task_slip(task, db_conn, MONDAY)
+    assert 'TASK' in slip
+    assert 'SUBTASK' not in slip

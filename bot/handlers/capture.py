@@ -69,9 +69,9 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
     finally:
         conn.close()
 
-    # Single combined triage call: normalise title + energy + scheduling
+    # Single combined triage call: normalise title + energy + scheduling + constraint
     today = date.today()
-    clean_title, energy, minutes, due_date, sched_note = await asyncio.to_thread(
+    clean_title, energy, minutes, due_date, sched_note, triage_constraint = await asyncio.to_thread(
         triage_task, after_tag, today
     )
 
@@ -96,8 +96,9 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
                 update_task_energy(conn, task.id, energy, minutes)
             if due_date is not None:
                 update_task_due_date(conn, task.id, datetime(due_date.year, due_date.month, due_date.day))
-            if inline_constraint is not None:
-                update_task_constraints(conn, task.id, inline_constraint)
+            effective_constraint = inline_constraint if inline_constraint is not None else triage_constraint
+            if effective_constraint is not None:
+                update_task_constraints(conn, task.id, effective_constraint)
 
             if task_url is not None:
                 update_task_url(conn, task.id, task_url)
@@ -165,19 +166,30 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
     finally:
         conn.close()
 
+    effective_constraint = inline_constraint if inline_constraint is not None else triage_constraint
+
     mins_str = f" · ~{minutes}m" if minutes is not None else ""
-    energy_str = f"⚡ energy {energy}{mins_str}" if energy is not None else "⚡ energy TBD"
-    sched_str = f" · {sched_note}" if sched_note else ""
-    constraint_str = (
-        f"\n⚠️ {inline_constraint['note']}" if inline_constraint and inline_constraint.get('note') else
-        "\n⚠️ weekend only" if inline_constraint and inline_constraint.get('type') == 'weekend_only' else
-        "\n⚠️ weekdays only" if inline_constraint and inline_constraint.get('type') == 'weekday_only' else
-        ""
-    )
-    url_str = f"\n🔗 link attached" if task_url else ""
+    energy_label = f"E={energy}" if energy is not None else "E=?"
+    sched_str = f"Printing {sched_note}" if sched_note else "Added to backlog"
+    detail_str = f"{sched_str}{mins_str} · {energy_label}"
+
+    ctype = effective_constraint.get("type") if effective_constraint else None
+    cnote = effective_constraint.get("note") if effective_constraint else None
+    if ctype == "business_hours":
+        constraint_str = f"\n⚠️ {cnote or 'Mon–Fri 9am–5pm'}"
+    elif ctype == "weekend_only":
+        constraint_str = "\n⚠️ Weekends only"
+    elif ctype == "weekday_only":
+        constraint_str = "\n⚠️ Weekdays only"
+    elif ctype == "custom_window" and cnote:
+        constraint_str = f"\n⚠️ {cnote}"
+    else:
+        constraint_str = ""
+
+    url_str = "\n🔗 Link attached" if task_url else ""
     logger.info(f"Task captured: {task.id} — {clean_title!r} (energy={energy}{mins_str})")
     await update.message.reply_text(
-        f"Got it: *{clean_title}*\n{energy_str}{sched_str}{constraint_str}{url_str}",
+        f"Got it — *{clean_title}*\n{detail_str}{constraint_str}{url_str}",
         parse_mode="Markdown",
     )
 
