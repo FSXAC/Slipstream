@@ -186,18 +186,20 @@ def delete_task(conn: sqlite3.Connection, task_id: str) -> None:
 # ── Habit ─────────────────────────────────────────────────────────────────────
 
 def _row_to_habit(row: sqlite3.Row) -> Habit:
+    d = dict(row)
     return Habit(
-        id=row["id"],
-        name=row["name"],
-        prints_as=row["prints_as"],
-        quota=row["quota"],
-        window=row["window"],
-        preferred_days=json.loads(row["preferred_days"]),
-        rest_days=json.loads(row["rest_days"]),
-        nudge_threshold=row["nudge_threshold"],
-        show_progress=bool(row["show_progress"]),
-        notes=row["notes"],
-        active=bool(row["active"]),
+        id=d["id"],
+        name=d["name"],
+        prints_as=d["prints_as"],
+        quota=d["quota"],
+        window=d["window"],
+        preferred_days=json.loads(d["preferred_days"]),
+        rest_days=json.loads(d["rest_days"]),
+        nudge_threshold=d["nudge_threshold"],
+        show_progress=bool(d["show_progress"]),
+        stage=d.get("stage", "developing"),
+        notes=d["notes"],
+        active=bool(d["active"]),
     )
 
 
@@ -205,11 +207,12 @@ def create_habit(conn: sqlite3.Connection, habit: Habit) -> Habit:
     conn.execute(
         """INSERT INTO habits
            (id, name, prints_as, quota, window, preferred_days, rest_days,
-            nudge_threshold, show_progress, notes, active)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            nudge_threshold, show_progress, stage, notes, active)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (habit.id, habit.name, habit.prints_as, habit.quota, habit.window,
          json.dumps(habit.preferred_days), json.dumps(habit.rest_days),
-         habit.nudge_threshold, int(habit.show_progress), habit.notes, int(habit.active)),
+         habit.nudge_threshold, int(habit.show_progress), habit.stage,
+         habit.notes, int(habit.active)),
     )
     return habit
 
@@ -235,11 +238,11 @@ def update_habit(conn: sqlite3.Connection, habit: Habit) -> None:
     conn.execute(
         """UPDATE habits SET name=?, prints_as=?, quota=?, window=?,
            preferred_days=?, rest_days=?, nudge_threshold=?, show_progress=?,
-           notes=?, active=? WHERE id=?""",
+           stage=?, notes=?, active=? WHERE id=?""",
         (habit.name, habit.prints_as, habit.quota, habit.window,
          json.dumps(habit.preferred_days), json.dumps(habit.rest_days),
-         habit.nudge_threshold, int(habit.show_progress), habit.notes,
-         int(habit.active), habit.id),
+         habit.nudge_threshold, int(habit.show_progress), habit.stage,
+         habit.notes, int(habit.active), habit.id),
     )
 
 

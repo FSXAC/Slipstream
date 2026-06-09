@@ -40,6 +40,7 @@ class Habit:
     rest_days: list = field(default_factory=list)
     nudge_threshold: float = 0.5
     show_progress: bool = True
+    stage: str = 'developing'
     notes: Optional[str] = None
     active: bool = True
 

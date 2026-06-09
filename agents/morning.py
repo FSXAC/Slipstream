@@ -155,7 +155,8 @@ def _build_chains(conn, today: date) -> tuple[list[tuple], set[str]]:
             continue  # some habits missing/deactivated
         if not all(should_print_today(conn, h, today) for h in habits):
             continue
-        slip = render_chain(stack, habits, today)
+        habit_progress = [get_progress(conn, h, today) for h in habits]
+        slip = render_chain(stack, habits, today, progress=habit_progress)
         energy = DEFAULT_ENERGY_SCORE * len(habits)
         chain_slips.append((slip, None, energy))
         covered.update(h.id for h in habits)

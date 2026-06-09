@@ -458,20 +458,28 @@ Habit science says build one habit at a time. This phase adds a two-stage model:
 
 ### 6.1 Schema & Migration
 
-- [ ] Add migration 3: `ALTER TABLE habits ADD COLUMN stage TEXT NOT NULL DEFAULT 'developing'`
+- [x] Add migration 3: `ALTER TABLE habits ADD COLUMN stage TEXT NOT NULL DEFAULT 'developing'`
 - [ ] Add migration 4: `ALTER TABLE habits ADD COLUMN consecutive_windows INTEGER NOT NULL DEFAULT 0`
 - [ ] Add migration 5: `ALTER TABLE habits ADD COLUMN promoted_at TEXT`
-- [ ] Update `db/models.py` — add `stage`, `consecutive_windows`, `promoted_at` fields to `Habit`
+- [x] Update `db/models.py` — add `stage` field to `Habit` (default `'developing'`)
+- [x] Update `db/queries.py` — `_row_to_habit`, `create_habit`, `update_habit` include `stage`
 - [ ] Update `db/queries.py` — `update_habit_stage`, `increment_habit_streak`, `reset_habit_streak`
 
-### 6.2 Formatter — Maintenance Block
+### 6.2 Formatter — Stage Indicators & Quota in Chains ✅ (pre-Phase 6 partial)
+
+- [x] `render_habit`: show `[*] ` prefix for developing habits; no prefix for maintaining
+- [x] `render_chain`: replaced `[+] ` prefix with ` │` box-drawing connector between habits
+- [x] `render_chain`: add optional `progress` param — shows per-habit quota slots when provided
+- [x] `render_chain`: show `[*] ` for developing members; no prefix for maintaining members
+- [x] Extract `_days_left(window, today)` helper shared by both render functions
+- [x] All changes hold the 42-char line invariant
+- [x] `agents/morning.py` — `_build_chains` fetches per-habit progress and passes to `render_chain`
 
 - [ ] `render_maintenance_block(habits, stacks, today)` — one 42-char slip for all maintaining items:
   - Standalone maintaining habit → `○ Habit name`
   - All-maintaining stack → `○ Habit A → Habit B` (arrow preserved as cue)
   - Habits/stacks whose quota is already met this window are omitted
-- [ ] Update `render_chain` to handle **mixed stacks** (developing + maintaining members):
-  - Developing member → full progress bar line (existing behaviour)
+- [ ] Update `render_chain` mixed-stack format for maintenance block:
   - Maintaining member → `○ Name` (checkbox only, no progress bar)
 - [ ] All formatter changes must hold the 42-char line invariant
 
@@ -513,7 +521,8 @@ Habit science says build one habit at a time. This phase adds a two-stage model:
 
 ### 6.7 Tests
 
-- [ ] `test_formatter.py`: maintenance block renders correctly; mixed chain renders correctly; width invariant holds
+- [x] `test_formatter.py`: `[*]` marker for developing habits in `render_habit` and `render_chain`; `│` connector; progress lines in chain; mixed stages; width invariant holds
+- [ ] `test_formatter.py`: maintenance block renders correctly
 - [ ] `test_habit_tracker.py`: auto-promotion threshold logic; streak increment/reset; window close detection
 - [ ] `test_morning.py`: maintaining habits aggregated into one slip; mixed stack uses chain slip not block; energy cost of block = 1
 - [ ] `test_habits.py`: 3-habit developing limit enforced; `/habit graduate` promotes correctly

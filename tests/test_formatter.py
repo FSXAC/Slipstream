@@ -425,6 +425,19 @@ class TestRenderHabit:
         slip = render_habit(habit, completed=0, window_total=5, today=monday)
         assert '7d left' in slip
 
+    def test_developing_habit_has_star_marker(self):
+        habit = Habit(name='run', prints_as='RUN', quota=5, window='week', stage='developing')
+        slip = render_habit(habit, completed=0, window_total=5, today=TODAY)
+        title_line = slip.split('\n')[1]
+        assert title_line == '[*] RUN'
+
+    def test_maintaining_habit_has_no_star_marker(self):
+        habit = Habit(name='run', prints_as='RUN', quota=5, window='week', stage='maintaining')
+        slip = render_habit(habit, completed=0, window_total=5, today=TODAY)
+        title_line = slip.split('\n')[1]
+        assert title_line == 'RUN'
+        assert '[*]' not in slip
+
 
 # ── render_chain ──────────────────────────────────────────────────────────────
 
@@ -440,18 +453,28 @@ class TestRenderChain:
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         assert_valid_slip(render_chain(stack, two_habits, today=TODAY))
 
-    def test_first_has_no_checkbox(self, two_habits):
+    def test_first_developing_habit_has_star_marker(self, two_habits):
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         slip = render_chain(stack, two_habits, today=TODAY)
         body_lines = slip.split('\n')[1:]
-        assert body_lines[0].startswith('MORNING RUN')
+        assert body_lines[0] == '[*] MORNING RUN'
 
-    def test_subsequent_no_checkbox_just_chain_marker(self, two_habits):
+    def test_first_maintaining_habit_has_no_marker(self):
+        habits = [
+            Habit(name='run', prints_as='MORNING RUN', quota=5, window='week', stage='maintaining'),
+            Habit(name='stretch', prints_as='STRETCHING', quota=5, window='week', stage='maintaining'),
+        ]
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_chain(stack, habits, today=TODAY)
+        body_lines = slip.split('\n')[1:]
+        assert body_lines[0] == 'MORNING RUN'
+
+    def test_no_checkbox(self, two_habits):
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         slip = render_chain(stack, two_habits, today=TODAY)
         assert '[ ]' not in slip
 
-    def test_subsequent_have_chain_marker(self):
+    def test_vertical_connector_between_habits(self):
         habits = [
             Habit(name='a', prints_as='A', quota=5, window='week'),
             Habit(name='b', prints_as='B', quota=5, window='week'),
@@ -459,21 +482,64 @@ class TestRenderChain:
         ]
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         slip = render_chain(stack, habits, today=TODAY)
-        assert '[+]' in slip
+        assert ' │' in slip
+        assert '[+]' not in slip
+
+    def test_connector_count_matches_gaps(self):
+        # 3 habits → 2 connectors
+        habits = [
+            Habit(name='a', prints_as='A', quota=5, window='week'),
+            Habit(name='b', prints_as='B', quota=5, window='week'),
+            Habit(name='c', prints_as='C', quota=5, window='week'),
+        ]
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_chain(stack, habits, today=TODAY)
+        assert slip.count(' │') == 2
+
+    def test_single_habit_no_connector(self):
+        habits = [Habit(name='run', prints_as='RUN', quota=5, window='week')]
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_chain(stack, habits, today=TODAY)
+        assert ' │' not in slip
+        assert_valid_slip(slip)
 
     def test_empty_habits_raises(self):
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         with pytest.raises(ValueError):
             render_chain(stack, [], today=TODAY)
 
-    def test_single_habit_valid(self):
-        habits = [Habit(name='run', prints_as='RUN', quota=5, window='week')]
-        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
-        assert_valid_slip(render_chain(stack, habits, today=TODAY))
-
     def test_label_is_chain(self, two_habits):
         stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
         assert 'CHAIN' in render_chain(stack, two_habits, today=TODAY)
+
+    def test_progress_shown_when_provided(self, two_habits):
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_chain(stack, two_habits, today=TODAY, progress=[(2, 5), (1, 5)])
+        assert '2/5' in slip
+        assert '1/5' in slip
+
+    def test_progress_omitted_without_arg(self, two_habits):
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_chain(stack, two_habits, today=TODAY)
+        assert '/5' not in slip
+
+    def test_progress_valid_width(self, two_habits):
+        # progress lines must also respect the 42-char invariant
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        assert_valid_slip(render_chain(stack, two_habits, today=TODAY, progress=[(3, 5), (0, 5)]))
+
+    def test_mixed_stages_in_chain(self):
+        habits = [
+            Habit(name='a', prints_as='GYM', quota=5, window='week', stage='developing'),
+            Habit(name='b', prints_as='PROTEIN', quota=5, window='week', stage='maintaining'),
+        ]
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_chain(stack, habits, today=TODAY)
+        lines = slip.split('\n')
+        assert '[*] GYM' in lines
+        assert 'PROTEIN' in slip
+        # maintaining member must NOT have [*]
+        assert '[*] PROTEIN' not in slip
 
 
 # ── render_recurring ──────────────────────────────────────────────────────────

@@ -84,6 +84,15 @@ def _habit_slots(completed: int, quota: int, days_left: int) -> str:
     return _spread(slots_str, right)
 
 
+def _days_left(window: str, today: date) -> int:
+    """Days remaining in the current quota window."""
+    if window == 'week':
+        return 7 - today.weekday()  # Mon=6d, Sun=1d
+    import calendar as _cal
+    last = _cal.monthrange(today.year, today.month)[1]
+    return last - today.day + 1
+
+
 def _title_lines(text: str, prefix: str = '') -> list[str]:
     """1–2 content strings for a title, with optional prefix.
 
@@ -192,16 +201,11 @@ def render_habit(
     if today is None:
         today = date.today()
     body: list[str] = []
-    for content in _title_lines(habit.prints_as):
+    prefix = '[*] ' if habit.stage == 'developing' else ''
+    for content in _title_lines(habit.prints_as, prefix=prefix):
         body.append(content)
     if habit.show_progress:
-        import calendar as _cal
-        if habit.window == 'week':
-            days_left = 7 - today.weekday()  # Mon=6d, Sun=1d
-        else:
-            last = _cal.monthrange(today.year, today.month)[1]
-            days_left = last - today.day + 1
-        body.append(_habit_slots(completed, window_total, days_left))
+        body.append(_habit_slots(completed, window_total, _days_left(habit.window, today)))
     return _slip('HABIT', today, body)
 
 
@@ -209,16 +213,27 @@ def render_chain(
     stack: HabitStack,
     habits: list[Habit],
     today: Optional[date] = None,
+    progress: Optional[list[tuple[int, int]]] = None,
 ) -> str:
+    """Render a habit chain slip.
+
+    progress: optional list of (completed, quota) per habit (parallel to habits).
+              When provided, a quota progress line is shown under each habit.
+    """
     if not habits:
         raise ValueError('chain has no habits')
     if today is None:
         today = date.today()
     body: list[str] = []
     for i, habit in enumerate(habits):
-        prefix = '' if i == 0 else '[+] '
+        if i > 0:
+            body.append(' │')  # box-drawing vertical connector between habits
+        prefix = '[*] ' if habit.stage == 'developing' else ''
         for content in _title_lines(habit.prints_as, prefix=prefix):
             body.append(content)
+        if progress is not None:
+            completed, quota = progress[i]
+            body.append(_habit_slots(completed, quota, _days_left(habit.window, today)))
     return _slip('CHAIN', today, body)
 
 
