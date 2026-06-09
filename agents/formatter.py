@@ -127,6 +127,42 @@ def _title_lines(text: str, prefix: str = '') -> list[str]:
     return [_truncate(prefix + text, SLIP_WIDTH)]
 
 
+def _wrap_lines(text: str, prefix: str = '') -> list[str]:
+    """Word-wrap text into as many lines as needed to fit within SLIP_WIDTH."""
+    prefix_w = _display_width(prefix)
+    indent = ' ' * prefix_w
+    budgets = [SLIP_WIDTH - prefix_w, SLIP_WIDTH - prefix_w]  # same for both; indent = prefix width
+    # Recompute: first line has prefix, subsequent lines have same-width indent
+    first_budget = SLIP_WIDTH - prefix_w
+    cont_budget = SLIP_WIDTH - _display_width(indent)
+
+    words = text.split(' ')
+    lines: list[str] = []
+    current: list[str] = []
+    is_first = True
+
+    for word in words:
+        budget = first_budget if is_first else cont_budget
+        candidate = ' '.join(current + [word])
+        if _display_width(candidate) <= budget:
+            current.append(word)
+        else:
+            if current:
+                pfx = prefix if is_first else indent
+                lines.append(pfx + ' '.join(current))
+                is_first = False
+                current = [word]
+            else:
+                pfx = prefix if is_first else indent
+                lines.append(_truncate(pfx + word, SLIP_WIDTH))
+                is_first = False
+    if current:
+        pfx = prefix if is_first else indent
+        lines.append(pfx + ' '.join(current))
+
+    return lines or [prefix]
+
+
 def _detail_line(minutes: Optional[int], score: Optional[int]) -> Optional[str]:
     """Time and energy together, right-floated. Returns None if both absent."""
     if minutes is None and score is None:
@@ -307,7 +343,7 @@ def render_note(text: str, today: Optional[date] = None) -> str:
         if not word_run.strip():
             body.append('')
             continue
-        for content in _title_lines(word_run):
+        for content in _wrap_lines(word_run):
             body.append(content)
     return _slip('NOTE', today, body)
 
