@@ -177,9 +177,10 @@ def run_send(
     own_conn = _conn is None
     conn = _conn if _conn is not None else get_connection(DB_PATH)
     try:
-        # Window-end streak/promotion check must run before the early-return guard
+        # Window-end streak/promotion check must run before the early-return guard.
+        # Commit unconditionally: increment/reset writes happen even without a promotion.
         promoted = _check_window_promotions(conn, _today)
-        if own_conn and promoted:
+        if own_conn:
             conn.commit()
 
         tasks = get_printed_today(conn)

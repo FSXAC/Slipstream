@@ -1,11 +1,13 @@
 """Tests for agents/evening.py — keyboard builder, timeout, run_send."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
-from agents.evening import _build_keyboard, _run_timeout_with_conn, run_send
-from db.models import Task
-from db.queries import create_task, get_task, list_tasks_by_status
+from agents.evening import _build_keyboard, _check_window_promotions, _run_timeout_with_conn, run_send
+from agents.habit_tracker import get_window_start
+from config.settings import HABIT_PROMOTION_THRESHOLD
+from db.models import Habit, Task
+from db.queries import create_habit, create_task, get_task, list_tasks_by_status, log_completion
 
 
 # ── _build_keyboard ───────────────────────────────────────────────────────────
@@ -182,3 +184,105 @@ def test_run_send_printed_tasks_excluded_from_stale(db_conn):
     run_send(_sender=lambda _: None, _stale_sender=received_stale.append, _conn=db_conn)
 
     assert received_stale == []
+
+
+# ── _check_window_promotions ──────────────────────────────────────────────────
+
+SUNDAY_JUN7 = date(2026, 6, 7)    # Sunday — weekly window boundary
+WED_JUN3 = date(2026, 6, 3)       # Wednesday — not a boundary
+JUN_30 = date(2026, 6, 30)        # Last day of June — monthly window boundary (Tuesday)
+
+
+def _weekly_habit(name='Run', quota=2, consecutive_windows=0) -> Habit:
+    return Habit(name=name, prints_as=name, quota=quota, window='week',
+                 consecutive_windows=consecutive_windows)
+
+
+def _monthly_habit(name='Read', quota=5, consecutive_windows=0) -> Habit:
+    return Habit(name=name, prints_as=name, quota=quota, window='month',
+                 consecutive_windows=consecutive_windows)
+
+
+def _meet_quota(conn, habit: Habit, today: date) -> None:
+    ws = get_window_start(habit, today)
+    for _ in range(habit.quota):
+        log_completion(conn, habit.id, window_start=ws)
+
+
+def test_window_promotions_no_op_on_non_boundary_day(db_conn):
+    h = _weekly_habit(quota=2, consecutive_windows=0)
+    create_habit(db_conn, h)
+    _meet_quota(db_conn, h, WED_JUN3)
+    db_conn.commit()
+
+    promoted = _check_window_promotions(db_conn, WED_JUN3)
+
+    assert promoted == []
+    row = db_conn.execute("SELECT consecutive_windows FROM habits WHERE id=?", (h.id,)).fetchone()
+    assert row['consecutive_windows'] == 0
+
+
+def test_window_promotions_increments_streak_on_quota_met(db_conn):
+    h = _weekly_habit(quota=2, consecutive_windows=0)
+    create_habit(db_conn, h)
+    _meet_quota(db_conn, h, SUNDAY_JUN7)
+    db_conn.commit()
+
+    promoted = _check_window_promotions(db_conn, SUNDAY_JUN7)
+
+    assert promoted == []  # below threshold, no promotion
+    row = db_conn.execute("SELECT consecutive_windows FROM habits WHERE id=?", (h.id,)).fetchone()
+    assert row['consecutive_windows'] == 1
+
+
+def test_window_promotions_resets_streak_on_quota_missed(db_conn):
+    h = _weekly_habit(quota=2, consecutive_windows=3)
+    create_habit(db_conn, h)
+    ws = get_window_start(h, SUNDAY_JUN7)
+    log_completion(db_conn, h.id, window_start=ws)  # only 1 of 2 required
+    db_conn.commit()
+
+    _check_window_promotions(db_conn, SUNDAY_JUN7)
+
+    row = db_conn.execute("SELECT consecutive_windows FROM habits WHERE id=?", (h.id,)).fetchone()
+    assert row['consecutive_windows'] == 0
+
+
+def test_window_promotions_auto_promotes_at_threshold(db_conn):
+    h = _weekly_habit(quota=2, consecutive_windows=HABIT_PROMOTION_THRESHOLD - 1)
+    create_habit(db_conn, h)
+    _meet_quota(db_conn, h, SUNDAY_JUN7)
+    db_conn.commit()
+
+    promoted = _check_window_promotions(db_conn, SUNDAY_JUN7)
+
+    assert h.name in promoted
+    row = db_conn.execute("SELECT stage, consecutive_windows FROM habits WHERE id=?", (h.id,)).fetchone()
+    assert row['stage'] == 'maintaining'
+    assert row['consecutive_windows'] == 0  # reset after promotion
+
+
+def test_window_promotions_monthly_habit_triggered_on_month_end(db_conn):
+    h = _monthly_habit(quota=5, consecutive_windows=0)
+    create_habit(db_conn, h)
+    _meet_quota(db_conn, h, JUN_30)
+    db_conn.commit()
+
+    promoted = _check_window_promotions(db_conn, JUN_30)
+
+    assert promoted == []
+    row = db_conn.execute("SELECT consecutive_windows FROM habits WHERE id=?", (h.id,)).fetchone()
+    assert row['consecutive_windows'] == 1
+
+
+def test_window_promotions_weekly_habit_skipped_on_non_sunday_month_end(db_conn):
+    """Monthly boundary (JUN_30 = Tuesday) does not trigger weekly habits."""
+    h = _weekly_habit(quota=2, consecutive_windows=0)
+    create_habit(db_conn, h)
+    _meet_quota(db_conn, h, JUN_30)
+    db_conn.commit()
+
+    _check_window_promotions(db_conn, JUN_30)
+
+    row = db_conn.execute("SELECT consecutive_windows FROM habits WHERE id=?", (h.id,)).fetchone()
+    assert row['consecutive_windows'] == 0  # unchanged — not a Sunday
