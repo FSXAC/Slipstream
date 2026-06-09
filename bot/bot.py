@@ -62,6 +62,9 @@ def main() -> None:
     # Stale task review buttons (must be before the carryover catch-all)
     app.add_handler(CallbackQueryHandler(stale.handle, pattern='^stale:'))
 
+    # Habit graduation buttons (must be before the carryover catch-all)
+    app.add_handler(CallbackQueryHandler(habits.habit_grad_callback, pattern='^habit_grad:'))
+
     # Carry-over inline keyboard callbacks (evening check-in)
     app.add_handler(CallbackQueryHandler(carryover.handle))
 

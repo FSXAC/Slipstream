@@ -41,6 +41,8 @@ class Habit:
     nudge_threshold: float = 0.5
     show_progress: bool = True
     stage: str = 'developing'
+    consecutive_windows: int = 0
+    promoted_at: Optional[str] = None
     notes: Optional[str] = None
     active: bool = True
 

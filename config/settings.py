@@ -18,6 +18,10 @@ STALE_TASK_DAYS = 14
 MAX_STACK_LENGTH = 3
 DEFAULT_HABIT_ENERGY = 3      # energy pts per habit step (no per-habit score yet)
 
+# Habit stages
+HABIT_MAX_DEVELOPING = 3       # max habits in 'developing' stage at once
+HABIT_PROMOTION_THRESHOLD = 8  # consecutive quota-met windows to auto-promote
+
 # Morning overflow notification
 OVERFLOW_PRIORITY_THRESHOLD = 5.0  # notify if unprinted task has priority >= this
 

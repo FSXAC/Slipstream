@@ -14,6 +14,7 @@ from agents.formatter import (
     render_carryover,
     render_chain,
     render_habit,
+    render_maintenance_block,
     render_ondemand,
     render_oneoff,
     render_recurring,
@@ -540,6 +541,111 @@ class TestRenderChain:
         assert 'PROTEIN' in slip
         # maintaining member must NOT have [*]
         assert '[*] PROTEIN' not in slip
+
+
+# ── render_maintenance_block ──────────────────────────────────────────────────
+
+class TestRenderMaintenanceBlock:
+    @pytest.fixture
+    def two_maintaining(self):
+        return [
+            Habit(name='run', prints_as='MORNING RUN', quota=5, window='week', stage='maintaining'),
+            Habit(name='read', prints_as='READ', quota=3, window='week', stage='maintaining'),
+        ]
+
+    def test_valid_slip_standalone_habits(self, two_maintaining):
+        slip = render_maintenance_block(
+            habits=two_maintaining,
+            stacks=[],
+            today=TODAY,
+            habit_progress=[(3, 5), (2, 3)],
+        )
+        assert_valid_slip(slip)
+
+    def test_label_is_maintain(self, two_maintaining):
+        slip = render_maintenance_block(
+            habits=two_maintaining,
+            stacks=[],
+            today=TODAY,
+        )
+        assert 'MAINTAIN' in slip
+
+    def test_circle_prefix_on_habits(self, two_maintaining):
+        slip = render_maintenance_block(
+            habits=two_maintaining,
+            stacks=[],
+            today=TODAY,
+        )
+        assert '○ MORNING RUN' in slip
+        assert '○ READ' in slip
+
+    def test_progress_shown_with_progress_arg(self, two_maintaining):
+        slip = render_maintenance_block(
+            habits=two_maintaining,
+            stacks=[],
+            today=TODAY,
+            habit_progress=[(3, 5), (2, 3)],
+        )
+        assert '3/5' in slip
+        assert '2/3' in slip
+
+    def test_progress_omitted_without_arg(self, two_maintaining):
+        slip = render_maintenance_block(
+            habits=two_maintaining,
+            stacks=[],
+            today=TODAY,
+        )
+        assert '/5' not in slip
+        assert '/3' not in slip
+
+    def test_valid_slip_with_stack(self):
+        habits = [
+            Habit(name='med', prints_as='MEDITATE', quota=5, window='week', stage='maintaining'),
+            Habit(name='jnl', prints_as='JOURNAL', quota=5, window='week', stage='maintaining'),
+        ]
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_maintenance_block(
+            habits=[],
+            stacks=[(stack, habits)],
+            today=TODAY,
+            stack_progress=[[(2, 5), (1, 5)]],
+        )
+        assert_valid_slip(slip)
+        assert '○ MEDITATE' in slip
+        assert '○ JOURNAL' in slip
+        assert ' │' in slip
+
+    def test_stack_progress_shown(self):
+        habits = [
+            Habit(name='med', prints_as='MEDITATE', quota=5, window='week', stage='maintaining'),
+            Habit(name='jnl', prints_as='JOURNAL', quota=5, window='week', stage='maintaining'),
+        ]
+        stack = HabitStack(anchor_type='time', anchor_id='morning', steps=[])
+        slip = render_maintenance_block(
+            habits=[],
+            stacks=[(stack, habits)],
+            today=TODAY,
+            stack_progress=[[(2, 5), (1, 5)]],
+        )
+        assert '2/5' in slip
+        assert '1/5' in slip
+
+    def test_all_lines_within_slip_width(self, two_maintaining):
+        slip = render_maintenance_block(
+            habits=two_maintaining,
+            stacks=[],
+            today=TODAY,
+            habit_progress=[(3, 5), (2, 3)],
+        )
+        for ln in slip.split('\n'):
+            assert _display_width(ln) <= SLIP_WIDTH
+
+    def test_empty_habits_and_stacks_still_renders(self):
+        # A block with no content renders a header-only slip without crashing.
+        # In practice _build_maintenance_block returns [] when there's nothing to show.
+        slip = render_maintenance_block(habits=[], stacks=[], today=TODAY)
+        assert 'MAINTAIN' in slip
+        assert _display_width(slip.split('\n')[0]) == SLIP_WIDTH
 
 
 # ── render_recurring ──────────────────────────────────────────────────────────

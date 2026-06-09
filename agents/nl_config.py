@@ -17,7 +17,7 @@ You are a habit management assistant for a personal task manager.
 
 Parse the user's command and return JSON with exactly these fields:
 
-  "action"         — "add" | "pause" | "resume" | "remove" | "done" | "list"
+  "action"         — "add" | "pause" | "resume" | "remove" | "done" | "list" | "graduate"
   "name"           — canonical habit name, 2–4 words, title-case (omit for "list")
   "prints_as"      — short imperative label for the printed slip, ≤30 chars (add only)
   "quota"          — integer: how many times per window (add only)
@@ -32,6 +32,7 @@ Rules:
 - "remove" and "delete" and "stop" mean the same thing
 - "done", "completed", "did", "log" mean action "done"
 - "show", "list", "what habits" with no other action → "list"
+- "graduate", "promote", "maintain", "maintaining" → action "graduate"
 
 Respond with valid JSON only. No explanation, no markdown fences."""
 

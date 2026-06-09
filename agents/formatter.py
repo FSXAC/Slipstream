@@ -237,6 +237,41 @@ def render_chain(
     return _slip('CHAIN', today, body)
 
 
+def render_maintenance_block(
+    habits: list[Habit],
+    stacks: list[tuple],
+    today: Optional[date] = None,
+    habit_progress: Optional[list[tuple[int, int]]] = None,
+    stack_progress: Optional[list[list[tuple[int, int]]]] = None,
+) -> str:
+    """Render a single MAINTAIN slip for all maintaining habits and stacks.
+
+    habits: standalone maintaining habits (parallel to habit_progress).
+    stacks: list of (HabitStack, list[Habit]) for all-maintaining stacks
+            (parallel to stack_progress).
+    habit_progress / stack_progress: pre-computed (completed, quota) pairs.
+    """
+    if today is None:
+        today = date.today()
+    body: list[str] = []
+    for i, habit in enumerate(habits):
+        for content in _title_lines(habit.prints_as, prefix='○ '):
+            body.append(content)
+        if habit.show_progress and habit_progress is not None:
+            completed, quota = habit_progress[i]
+            body.append(_habit_slots(completed, quota, _days_left(habit.window, today)))
+    for si, (stack, stack_habits) in enumerate(stacks):
+        for hi, habit in enumerate(stack_habits):
+            if hi > 0:
+                body.append(' │')
+            for content in _title_lines(habit.prints_as, prefix='○ '):
+                body.append(content)
+            if habit.show_progress and stack_progress is not None:
+                completed, quota = stack_progress[si][hi]
+                body.append(_habit_slots(completed, quota, _days_left(habit.window, today)))
+    return _slip('MAINTAIN', today, body)
+
+
 def render_recurring(item: Recurring, today: Optional[date] = None) -> str:
     if today is None:
         today = date.today()

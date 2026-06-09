@@ -14,12 +14,14 @@ from db.init import get_connection
 from db.models import Habit
 from db.queries import (
     count_completions_in_window,
+    count_developing_habits,
     create_habit,
     deactivate_habit,
     get_habit_by_name,
     list_active_habits,
     log_completion,
     update_habit,
+    update_habit_stage,
 )
 
 
@@ -57,17 +59,21 @@ async def _list_habits(update: Update) -> None:
                 parse_mode="Markdown",
             )
             return
-        lines = [f"*Habits* ({len(habits)} active)"]
+        dev_count = sum(1 for h in habits if h.stage == 'developing')
+        maint_count = len(habits) - dev_count
+        lines = [f"*Habits* — {dev_count} developing · {maint_count} maintaining"]
         for h in habits:
             done, quota = get_progress(conn, h, today)
             freq = f"{h.quota}×/{h.window}"
-            lines.append(f"• {h.name} — {freq} ({done}/{h.quota})")
+            stage_marker = '[*] ' if h.stage == 'developing' else '○ '
+            lines.append(f"• {stage_marker}{h.name} — {freq} ({done}/{h.quota})")
     finally:
         conn.close()
     await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
 
 
 async def _add_habit(update: Update, parsed: dict) -> None:
+    from config.settings import HABIT_MAX_DEVELOPING
     name = parsed.get("name", "").strip()
     prints_as = parsed.get("prints_as", name).strip() or name
     quota = parsed.get("quota")
@@ -87,6 +93,15 @@ async def _add_habit(update: Update, parsed: dict) -> None:
         if existing:
             await update.message.reply_text(
                 f"*{existing.name}* already exists ({existing.quota}×/{existing.window}).",
+                parse_mode="Markdown",
+            )
+            return
+
+        dev_count = count_developing_habits(conn)
+        if dev_count >= HABIT_MAX_DEVELOPING:
+            await update.message.reply_text(
+                f"You already have {dev_count} habits in development (max {HABIT_MAX_DEVELOPING}). "
+                f"Graduate one first: `/habit graduate <name>`",
                 parse_mode="Markdown",
             )
             return
@@ -187,6 +202,70 @@ async def _done_habit(update: Update, name: str) -> None:
     )
 
 
+async def _graduate_habit(update: Update, name: str) -> None:
+    from datetime import datetime
+    conn = get_connection()
+    try:
+        habit = _find_habit(conn, name)
+        if not habit:
+            await update.message.reply_text(
+                f"No active habit found matching *{name}*.", parse_mode="Markdown"
+            )
+            return
+        if habit.stage == 'maintaining':
+            await update.message.reply_text(
+                f"*{habit.name}* is already maintaining.", parse_mode="Markdown"
+            )
+            return
+        promoted_at = datetime.now().isoformat()
+        with conn:
+            update_habit_stage(conn, habit.id, 'maintaining', promoted_at=promoted_at)
+    finally:
+        conn.close()
+    logger.info(f"habit graduated: {habit.id} — {habit.name!r}")
+    await update.message.reply_text(
+        f"Graduated *{habit.name}* to maintaining ✓",
+        parse_mode="Markdown",
+    )
+
+
+@authorized
+async def habit_grad_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    """Handle habit_grad:<action>:<habit_id> inline button callbacks."""
+    query = update.callback_query
+    await query.answer()
+    parts = (query.data or '').split(':')
+    if len(parts) != 3 or parts[0] != 'habit_grad':
+        return
+    action, habit_id = parts[1], parts[2]
+    if action != 'graduate':
+        return
+
+    from datetime import datetime
+    conn = get_connection()
+    try:
+        from db.queries import get_habit
+        habit = get_habit(conn, habit_id)
+        if not habit:
+            await query.edit_message_text("Habit not found.")
+            return
+        if habit.stage == 'maintaining':
+            await query.edit_message_text(f"*{habit.name}* is already maintaining.", parse_mode="Markdown")
+            return
+        promoted_at = datetime.now().isoformat()
+        with conn:
+            update_habit_stage(conn, habit.id, 'maintaining', promoted_at=promoted_at)
+    finally:
+        conn.close()
+    logger.info(f"habit graduated via button: {habit_id} — {habit.name!r}")
+    await query.edit_message_text(
+        f"Graduated *{habit.name}* to maintaining ✓",
+        parse_mode="Markdown",
+    )
+
+
 # ── Main handler ──────────────────────────────────────────────────────────────
 
 @authorized
@@ -225,5 +304,7 @@ async def habit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await _remove_habit(update, name)
     elif action == "done":
         await _done_habit(update, name)
+    elif action == "graduate":
+        await _graduate_habit(update, name)
     else:
         await update.message.reply_text(f"Unknown action: `{action}`", parse_mode="Markdown")

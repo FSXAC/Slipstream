@@ -33,8 +33,11 @@ from db.models import Task
 from db.queries import (
     get_printed_today,
     get_stale_tasks,
+    increment_habit_consecutive_windows,
     list_active_habits,
     list_tasks_by_status,
+    reset_habit_consecutive_windows,
+    update_habit_stage,
     update_task_priority,
     update_task_status,
 )
@@ -83,6 +86,57 @@ async def _send_async(tasks: list[Task], token: str, chat_id: int) -> None:
         )
 
 
+def _check_window_promotions(conn, today) -> list[str]:
+    """At weekly/monthly window boundaries update habit streaks and auto-promote.
+
+    Returns names of any habits promoted to 'maintaining' this run.
+    Must be called while conn is open; caller is responsible for commit.
+    """
+    import calendar as _cal
+    from datetime import datetime
+    from config.settings import HABIT_PROMOTION_THRESHOLD
+
+    is_week_end = today.weekday() == 6   # Sunday closes the weekly window
+    is_month_end = today.day == _cal.monthrange(today.year, today.month)[1]
+
+    if not is_week_end and not is_month_end:
+        return []
+
+    promoted = []
+    for habit in list_active_habits(conn):
+        if habit.stage != 'developing':
+            continue
+        if habit.window == 'week' and not is_week_end:
+            continue
+        if habit.window == 'month' and not is_month_end:
+            continue
+
+        done, quota = get_progress(conn, habit, today)
+        if done >= quota:
+            new_streak = habit.consecutive_windows + 1
+            if new_streak >= HABIT_PROMOTION_THRESHOLD:
+                promoted_at = datetime.now().isoformat()
+                update_habit_stage(conn, habit.id, 'maintaining', promoted_at=promoted_at)
+                reset_habit_consecutive_windows(conn, habit.id)
+                promoted.append(habit.name)
+                logger.info(
+                    f'evening: auto-promoted {habit.name!r} to maintaining '
+                    f'after {new_streak} window(s)'
+                )
+            else:
+                increment_habit_consecutive_windows(conn, habit.id)
+                logger.info(
+                    f'evening: {habit.name!r} streak now '
+                    f'{new_streak}/{HABIT_PROMOTION_THRESHOLD}'
+                )
+        else:
+            if habit.consecutive_windows > 0:
+                reset_habit_consecutive_windows(conn, habit.id)
+                logger.info(f'evening: {habit.name!r} missed quota — streak reset')
+
+    return promoted
+
+
 def _build_pace_nudge(conn, today) -> Optional[str]:
     """Return a Telegram message string if any habits are behind pace, else None."""
     from datetime import date as _date
@@ -114,7 +168,7 @@ def run_send(
     _nudge_sender: Optional[Callable[[str], None]] = None,
     _conn=None,
 ) -> None:
-    """9pm job: send carry-over keyboard, stale task reviews, and habit pace nudges."""
+    """9pm job: send carry-over keyboard, stale task reviews, habit nudges, and promotions."""
     setup('evening')
 
     from datetime import date as _date
@@ -123,6 +177,11 @@ def run_send(
     own_conn = _conn is None
     conn = _conn if _conn is not None else get_connection(DB_PATH)
     try:
+        # Window-end streak/promotion check must run before the early-return guard
+        promoted = _check_window_promotions(conn, _today)
+        if own_conn and promoted:
+            conn.commit()
+
         tasks = get_printed_today(conn)
         stale = get_stale_tasks(conn, STALE_TASK_DAYS)
         nudge_msg = _build_pace_nudge(conn, _today)
@@ -130,7 +189,13 @@ def run_send(
         if own_conn:
             conn.close()
 
-    if not tasks and not stale and not nudge_msg:
+    # Build promotion notification if any habits were promoted
+    promotion_msg: Optional[str] = None
+    if promoted:
+        names = ', '.join(f'*{n}*' for n in promoted)
+        promotion_msg = f"Habit{'s' if len(promoted) != 1 else ''} promoted to maintaining: {names}"
+
+    if not tasks and not stale and not nudge_msg and not promotion_msg:
         logger.info('evening: nothing to report — skipping')
         return
 
@@ -140,6 +205,7 @@ def run_send(
         (_sender is None and bool(tasks))
         or (_stale_sender is None and bool(stale))
         or (_nudge_sender is None and bool(nudge_msg))
+        or (_nudge_sender is None and bool(promotion_msg))
     )
     if needs_real_send:
         token = os.getenv("TELEGRAM_TOKEN", "").strip()
@@ -175,6 +241,14 @@ def run_send(
         else:
             asyncio.run(_send_nudge_async(nudge_msg, token, chat_id))
             logger.info('evening: habit nudge sent')
+
+    if promotion_msg:
+        logger.info(f'evening: sending promotion notice — {len(promoted)} habit(s)')
+        if _nudge_sender is not None:
+            _nudge_sender(promotion_msg)
+        else:
+            asyncio.run(_send_nudge_async(promotion_msg, token, chat_id))
+            logger.info('evening: promotion notice sent')
 
 
 def _run_timeout_with_conn(conn) -> int:
