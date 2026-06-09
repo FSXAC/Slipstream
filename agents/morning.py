@@ -63,6 +63,12 @@ def _eff_energy(task: Task) -> int:
     return task.energy_score if task.energy_score is not None else DEFAULT_ENERGY_SCORE
 
 
+def _habit_eff_energy(habit) -> int:
+    """Effective energy for a habit: stored score +1 if developing, clamped to 5."""
+    bonus = 1 if habit.stage == 'developing' else 0
+    return min(habit.energy_score + bonus, 5)
+
+
 # ── Constraint filtering ──────────────────────────────────────────────────────
 
 def _defer_business_hours(tasks: list[Task], today: date) -> list[Task]:
@@ -171,7 +177,7 @@ def _build_chains(
             continue
         habit_progress = [get_progress(conn, h, today) for h in habits]
         slip = render_chain(stack, habits, today, progress=habit_progress)
-        energy = DEFAULT_ENERGY_SCORE * len(habits)
+        energy = sum(_habit_eff_energy(h) for h in habits)
         chain_slips.append((slip, None, energy))
         logger.info(
             f'morning: chain — {" → ".join(h.name for h in habits)} ({energy} pts)'
@@ -192,7 +198,7 @@ def _build_standalone_habits(conn, today: date, covered: set[str]) -> list[tuple
             continue
         done, quota = get_progress(conn, habit, today)
         slip = render_habit(habit, done, quota, today)
-        slips.append((slip, None, DEFAULT_ENERGY_SCORE))
+        slips.append((slip, None, _habit_eff_energy(habit)))
         logger.info(f'morning: standalone habit — {habit.name!r} ({done}/{quota})')
     return slips
 

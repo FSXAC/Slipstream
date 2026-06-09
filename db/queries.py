@@ -197,6 +197,7 @@ def _row_to_habit(row: sqlite3.Row) -> Habit:
         rest_days=json.loads(d["rest_days"]),
         nudge_threshold=d["nudge_threshold"],
         show_progress=bool(d["show_progress"]),
+        energy_score=d.get("energy_score", 3),
         stage=d.get("stage", "developing"),
         consecutive_windows=d.get("consecutive_windows", 0),
         promoted_at=d.get("promoted_at"),
@@ -209,13 +210,14 @@ def create_habit(conn: sqlite3.Connection, habit: Habit) -> Habit:
     conn.execute(
         """INSERT INTO habits
            (id, name, prints_as, quota, window, preferred_days, rest_days,
-            nudge_threshold, show_progress, stage, consecutive_windows, promoted_at,
-            notes, active)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            nudge_threshold, show_progress, energy_score, stage, consecutive_windows,
+            promoted_at, notes, active)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (habit.id, habit.name, habit.prints_as, habit.quota, habit.window,
          json.dumps(habit.preferred_days), json.dumps(habit.rest_days),
-         habit.nudge_threshold, int(habit.show_progress), habit.stage,
-         habit.consecutive_windows, habit.promoted_at, habit.notes, int(habit.active)),
+         habit.nudge_threshold, int(habit.show_progress), habit.energy_score,
+         habit.stage, habit.consecutive_windows, habit.promoted_at,
+         habit.notes, int(habit.active)),
     )
     return habit
 
@@ -241,14 +243,19 @@ def update_habit(conn: sqlite3.Connection, habit: Habit) -> None:
     conn.execute(
         """UPDATE habits SET name=?, prints_as=?, quota=?, window=?,
            preferred_days=?, rest_days=?, nudge_threshold=?, show_progress=?,
-           stage=?, consecutive_windows=?, promoted_at=?, notes=?, active=?
+           energy_score=?, stage=?, consecutive_windows=?, promoted_at=?,
+           notes=?, active=?
            WHERE id=?""",
         (habit.name, habit.prints_as, habit.quota, habit.window,
          json.dumps(habit.preferred_days), json.dumps(habit.rest_days),
-         habit.nudge_threshold, int(habit.show_progress), habit.stage,
-         habit.consecutive_windows, habit.promoted_at, habit.notes,
-         int(habit.active), habit.id),
+         habit.nudge_threshold, int(habit.show_progress), habit.energy_score,
+         habit.stage, habit.consecutive_windows, habit.promoted_at,
+         habit.notes, int(habit.active), habit.id),
     )
+
+
+def update_habit_energy(conn: sqlite3.Connection, habit_id: str, energy_score: int) -> None:
+    conn.execute("UPDATE habits SET energy_score = ? WHERE id = ?", (energy_score, habit_id))
 
 
 def update_habit_stage(

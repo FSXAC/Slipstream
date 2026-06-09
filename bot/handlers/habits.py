@@ -9,7 +9,9 @@ from telegram.ext import ContextTypes
 
 from agents.habit_tracker import get_progress, get_window_start, is_quota_met
 from agents.nl_config import parse_habit_command
+from agents.triage import score_energy
 from bot.security import authorized
+from config.settings import DEFAULT_HABIT_ENERGY
 from db.init import get_connection
 from db.models import Habit
 from db.queries import (
@@ -106,12 +108,14 @@ async def _add_habit(update: Update, parsed: dict) -> None:
             )
             return
 
+        energy, _ = await asyncio.to_thread(score_energy, name)
         habit = Habit(
             name=name,
             prints_as=prints_as[:30],
             quota=int(quota),
             window=window,
             preferred_days=preferred_days,
+            energy_score=energy if energy is not None else DEFAULT_HABIT_ENERGY,
         )
         with conn:
             create_habit(conn, habit)

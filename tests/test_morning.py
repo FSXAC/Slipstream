@@ -269,14 +269,14 @@ def test_build_standalone_habits_skips_maintaining(db_conn):
 
 
 def test_build_standalone_habits_includes_developing(db_conn):
-    """Developing habits with unmet quota appear in standalone slips."""
+    """Developing habits with unmet quota appear in standalone slips with +1 energy bonus."""
     h = _make_habit('Yoga', stage='developing', quota=5)
     create_habit(db_conn, h)
     db_conn.commit()
 
     slips = _build_standalone_habits(db_conn, MONDAY, covered=set())
     assert len(slips) == 1
-    assert slips[0][2] == DEFAULT_ENERGY_SCORE
+    assert slips[0][2] == min(h.energy_score + 1, 5)  # developing adds +1
 
 
 def test_build_maintenance_block_single_slip_energy_one(db_conn):

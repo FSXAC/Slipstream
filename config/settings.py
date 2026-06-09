@@ -16,7 +16,7 @@ STALE_TASK_DAYS = 14
 
 # Habit stacks
 MAX_STACK_LENGTH = 3
-DEFAULT_HABIT_ENERGY = 3      # energy pts per habit step (no per-habit score yet)
+DEFAULT_HABIT_ENERGY = 3      # fallback when energy_score is unavailable (API failure)
 
 # Habit stages
 HABIT_MAX_DEVELOPING = 3       # max habits in 'developing' stage at once
