@@ -186,18 +186,23 @@ def delete_task(conn: sqlite3.Connection, task_id: str) -> None:
 # ── Habit ─────────────────────────────────────────────────────────────────────
 
 def _row_to_habit(row: sqlite3.Row) -> Habit:
+    d = dict(row)
     return Habit(
-        id=row["id"],
-        name=row["name"],
-        prints_as=row["prints_as"],
-        quota=row["quota"],
-        window=row["window"],
-        preferred_days=json.loads(row["preferred_days"]),
-        rest_days=json.loads(row["rest_days"]),
-        nudge_threshold=row["nudge_threshold"],
-        show_progress=bool(row["show_progress"]),
-        notes=row["notes"],
-        active=bool(row["active"]),
+        id=d["id"],
+        name=d["name"],
+        prints_as=d["prints_as"],
+        quota=d["quota"],
+        window=d["window"],
+        preferred_days=json.loads(d["preferred_days"]),
+        rest_days=json.loads(d["rest_days"]),
+        nudge_threshold=d["nudge_threshold"],
+        show_progress=bool(d["show_progress"]),
+        energy_score=d.get("energy_score", 3),
+        stage=d.get("stage", "developing"),
+        consecutive_windows=d.get("consecutive_windows", 0),
+        promoted_at=d.get("promoted_at"),
+        notes=d["notes"],
+        active=bool(d["active"]),
     )
 
 
@@ -205,11 +210,14 @@ def create_habit(conn: sqlite3.Connection, habit: Habit) -> Habit:
     conn.execute(
         """INSERT INTO habits
            (id, name, prints_as, quota, window, preferred_days, rest_days,
-            nudge_threshold, show_progress, notes, active)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            nudge_threshold, show_progress, energy_score, stage, consecutive_windows,
+            promoted_at, notes, active)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (habit.id, habit.name, habit.prints_as, habit.quota, habit.window,
          json.dumps(habit.preferred_days), json.dumps(habit.rest_days),
-         habit.nudge_threshold, int(habit.show_progress), habit.notes, int(habit.active)),
+         habit.nudge_threshold, int(habit.show_progress), habit.energy_score,
+         habit.stage, habit.consecutive_windows, habit.promoted_at,
+         habit.notes, int(habit.active)),
     )
     return habit
 
@@ -235,11 +243,51 @@ def update_habit(conn: sqlite3.Connection, habit: Habit) -> None:
     conn.execute(
         """UPDATE habits SET name=?, prints_as=?, quota=?, window=?,
            preferred_days=?, rest_days=?, nudge_threshold=?, show_progress=?,
-           notes=?, active=? WHERE id=?""",
+           energy_score=?, stage=?, consecutive_windows=?, promoted_at=?,
+           notes=?, active=?
+           WHERE id=?""",
         (habit.name, habit.prints_as, habit.quota, habit.window,
          json.dumps(habit.preferred_days), json.dumps(habit.rest_days),
-         habit.nudge_threshold, int(habit.show_progress), habit.notes,
-         int(habit.active), habit.id),
+         habit.nudge_threshold, int(habit.show_progress), habit.energy_score,
+         habit.stage, habit.consecutive_windows, habit.promoted_at,
+         habit.notes, int(habit.active), habit.id),
+    )
+
+
+def update_habit_energy(conn: sqlite3.Connection, habit_id: str, energy_score: int) -> None:
+    conn.execute("UPDATE habits SET energy_score = ? WHERE id = ?", (energy_score, habit_id))
+
+
+def update_habit_stage(
+    conn: sqlite3.Connection,
+    habit_id: str,
+    stage: str,
+    promoted_at: Optional[str] = None,
+) -> None:
+    conn.execute(
+        "UPDATE habits SET stage = ?, promoted_at = ? WHERE id = ?",
+        (stage, promoted_at, habit_id),
+    )
+
+
+def count_developing_habits(conn: sqlite3.Connection) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) FROM habits WHERE active = 1 AND stage = 'developing'"
+    ).fetchone()
+    return row[0]
+
+
+def increment_habit_consecutive_windows(conn: sqlite3.Connection, habit_id: str) -> None:
+    conn.execute(
+        "UPDATE habits SET consecutive_windows = consecutive_windows + 1 WHERE id = ?",
+        (habit_id,),
+    )
+
+
+def reset_habit_consecutive_windows(conn: sqlite3.Connection, habit_id: str) -> None:
+    conn.execute(
+        "UPDATE habits SET consecutive_windows = 0 WHERE id = ?",
+        (habit_id,),
     )
 
 

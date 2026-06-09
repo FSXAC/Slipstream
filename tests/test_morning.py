@@ -3,10 +3,19 @@ from datetime import date
 
 import pytest
 
-from agents.morning import _defer_business_hours, _eff_energy, _render_task_slip, select_batch, _run_with_conn
+from agents.morning import (
+    _build_chains,
+    _build_maintenance_block,
+    _build_standalone_habits,
+    _defer_business_hours,
+    _eff_energy,
+    _render_task_slip,
+    select_batch,
+    _run_with_conn,
+)
 from config.settings import DAILY_ENERGY_BUDGET, DEFAULT_ENERGY_SCORE, MAX_SLIPS
-from db.models import Task
-from db.queries import create_task, list_tasks_by_status
+from db.models import Habit, HabitStack, Task
+from db.queries import create_habit, create_stack, create_task, list_tasks_by_status
 
 
 # ── _defer_business_hours ─────────────────────────────────────────────────────
@@ -241,3 +250,87 @@ def test_render_task_slip_no_parent_renders_oneoff(db_conn):
     slip = _render_task_slip(task, db_conn, MONDAY)
     assert 'TASK' in slip
     assert 'SUBTASK' not in slip
+
+
+# ── Phase 6: habit stages ────────────────────────────────────────────────────
+
+def _make_habit(name: str, stage: str = 'developing', quota: int = 5) -> Habit:
+    return Habit(name=name, prints_as=name, quota=quota, window='week', stage=stage)
+
+
+def test_build_standalone_habits_skips_maintaining(db_conn):
+    """Maintaining habits must not appear in standalone habit slips."""
+    h = _make_habit('Yoga', stage='maintaining')
+    create_habit(db_conn, h)
+    db_conn.commit()
+
+    slips = _build_standalone_habits(db_conn, MONDAY, covered=set())
+    assert slips == []
+
+
+def test_build_standalone_habits_includes_developing(db_conn):
+    """Developing habits with unmet quota appear in standalone slips with +1 energy bonus."""
+    h = _make_habit('Yoga', stage='developing', quota=5)
+    create_habit(db_conn, h)
+    db_conn.commit()
+
+    slips = _build_standalone_habits(db_conn, MONDAY, covered=set())
+    assert len(slips) == 1
+    assert slips[0][2] == min(h.energy_score + 1, 5)  # developing adds +1
+
+
+def test_build_maintenance_block_single_slip_energy_one(db_conn):
+    """All maintaining habits collapse into one block slip with energy=1."""
+    h1 = _make_habit('Yoga', stage='maintaining')
+    h2 = _make_habit('Meditate', stage='maintaining')
+    create_habit(db_conn, h1)
+    create_habit(db_conn, h2)
+    db_conn.commit()
+
+    slips = _build_maintenance_block(db_conn, MONDAY, covered=set(), maintaining_stacks=[])
+    assert len(slips) == 1
+    slip_text, _, energy = slips[0]
+    assert energy == 1
+    assert 'MAINTAIN' in slip_text
+
+
+def test_build_maintenance_block_empty_without_maintaining(db_conn):
+    """No maintenance block when there are no maintaining habits."""
+    h = _make_habit('Yoga', stage='developing')
+    create_habit(db_conn, h)
+    db_conn.commit()
+
+    slips = _build_maintenance_block(db_conn, MONDAY, covered=set(), maintaining_stacks=[])
+    assert slips == []
+
+
+def test_build_chains_all_maintaining_stack_goes_to_maintaining(db_conn):
+    """An all-maintaining stack goes into maintaining_stacks, not chain_slips."""
+    h1 = _make_habit('Meditate', stage='maintaining')
+    h2 = _make_habit('Journal', stage='maintaining')
+    create_habit(db_conn, h1)
+    create_habit(db_conn, h2)
+    stack = HabitStack(anchor_type='habit', anchor_id=h1.id, steps=[h1.id, h2.id])
+    create_stack(db_conn, stack)
+    db_conn.commit()
+
+    chain_slips, covered, maintaining_stacks = _build_chains(db_conn, MONDAY)
+    assert chain_slips == []
+    assert len(maintaining_stacks) == 1
+    stack_habits = maintaining_stacks[0][1]
+    assert {h.id for h in stack_habits} == {h1.id, h2.id}
+
+
+def test_build_chains_mixed_stack_is_chain(db_conn):
+    """A stack with at least one developing habit produces a chain slip."""
+    h1 = _make_habit('Meditate', stage='developing', quota=1)
+    h2 = _make_habit('Journal', stage='maintaining', quota=1)
+    create_habit(db_conn, h1)
+    create_habit(db_conn, h2)
+    stack = HabitStack(anchor_type='habit', anchor_id=h1.id, steps=[h1.id, h2.id])
+    create_stack(db_conn, stack)
+    db_conn.commit()
+
+    chain_slips, covered, maintaining_stacks = _build_chains(db_conn, MONDAY)
+    assert maintaining_stacks == []
+    assert len(chain_slips) == 1

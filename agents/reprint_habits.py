@@ -21,7 +21,7 @@ from loguru import logger
 
 from agents.formatter import render_chain, render_habit
 from agents.habit_tracker import get_progress, should_print_today
-from agents.morning import _build_chains
+from agents.morning import _build_chains, _build_maintenance_block
 from agents.printer import check_reachable, print_batch
 from config.log_setup import setup
 from config.settings import DB_PATH
@@ -40,12 +40,14 @@ def run() -> None:
     conn = get_connection(DB_PATH)
     try:
         # Chains first (same order as morning agent)
-        chain_slips, covered_ids = _build_chains(conn, today)
+        chain_slips, covered_ids, maintaining_stacks = _build_chains(conn, today)
 
-        # Standalone habits not covered by a chain
+        # Standalone developing habits not covered by a chain
         standalone_slips = []
         for habit in list_active_habits(conn):
             if habit.id in covered_ids:
+                continue
+            if habit.stage == 'maintaining':
                 continue
             if not should_print_today(conn, habit, today):
                 continue
@@ -53,8 +55,12 @@ def run() -> None:
             standalone_slips.append(render_habit(habit, done, quota, today))
             logger.info(f'reprint_habits: {habit.name!r} ({done}/{quota})')
 
+        # Maintenance block (all maintaining habits/stacks)
+        maintenance_slips = _build_maintenance_block(conn, today, covered_ids, maintaining_stacks)
+
         chain_texts = [s for s, _, _ in chain_slips]
-        all_slips = chain_texts + standalone_slips
+        maintenance_texts = [s for s, _, _ in maintenance_slips]
+        all_slips = chain_texts + standalone_slips + maintenance_texts
     finally:
         conn.close()
 

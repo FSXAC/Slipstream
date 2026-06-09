@@ -12,9 +12,10 @@ from bot.handlers.habits import (
     _find_habit,
     _progress_str,
     habit_cmd,
+    habit_grad_callback,
 )
 from db.models import Habit
-from db.queries import create_habit, get_habit_by_name, log_completion
+from db.queries import create_habit, get_habit, get_habit_by_name, log_completion
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -253,3 +254,97 @@ def test_habit_unauthorized_ignored():
     with patch("bot.security.ALLOWED_IDS", {42}):
         asyncio.run(habit_cmd(update, context))
     message.reply_text.assert_not_awaited()
+
+
+# ── Phase 6: developing limit, graduation, stage indicators ──────────────────
+
+def test_habit_add_rejected_at_developing_limit(db_conn):
+    """Adding a 4th developing habit is rejected with a friendly message."""
+    from config.settings import HABIT_MAX_DEVELOPING
+    for i in range(HABIT_MAX_DEVELOPING):
+        create_habit(db_conn, _sample_habit(name=f"Habit{i}"))
+    db_conn.commit()
+
+    update, message = _make_update("/habit add extras 5x/week")
+    context = MagicMock()
+    parsed = {"action": "add", "name": "ExtraHabit", "prints_as": "ExtraHabit",
+              "quota": 5, "window": "week", "preferred_days": []}
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.habits.get_connection", return_value=_NoClose(db_conn)), \
+         patch("bot.handlers.habits.parse_habit_command", return_value=parsed):
+        asyncio.run(habit_cmd(update, context))
+
+    reply = message.reply_text.call_args[0][0]
+    assert "already have" in reply
+    assert "development" in reply
+    assert get_habit_by_name(db_conn, "ExtraHabit") is None
+
+
+def test_habit_graduate_promotes_stage(db_conn):
+    """/habit graduate sets stage to 'maintaining' and replies with confirmation."""
+    h = _sample_habit(name="Meditate")
+    create_habit(db_conn, h)
+    db_conn.commit()
+
+    update, message = _make_update("/habit graduate meditate")
+    context = MagicMock()
+    parsed = {"action": "graduate", "name": "Meditate"}
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.habits.get_connection", return_value=_NoClose(db_conn)), \
+         patch("bot.handlers.habits.parse_habit_command", return_value=parsed):
+        asyncio.run(habit_cmd(update, context))
+
+    updated = get_habit(db_conn, h.id)
+    assert updated.stage == 'maintaining'
+    assert "maintaining" in message.reply_text.call_args[0][0].lower()
+
+
+def test_habit_grad_callback_updates_stage(db_conn):
+    """habit_grad:graduate:<id> inline button sets stage to 'maintaining'."""
+    h = _sample_habit(name="Yoga")
+    create_habit(db_conn, h)
+    db_conn.commit()
+
+    query = AsyncMock()
+    query.data = f"habit_grad:graduate:{h.id}"
+    query.answer = AsyncMock()
+    query.edit_message_text = AsyncMock()
+
+    update = SimpleNamespace(
+        effective_user=SimpleNamespace(id=42, username="testuser"),
+        callback_query=query,
+    )
+    context = MagicMock()
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.habits.get_connection", return_value=_NoClose(db_conn)):
+        asyncio.run(habit_grad_callback(update, context))
+
+    updated = get_habit(db_conn, h.id)
+    assert updated.stage == 'maintaining'
+    query.edit_message_text.assert_called_once()
+    assert "maintaining" in query.edit_message_text.call_args[0][0].lower()
+
+
+def test_habit_list_shows_stage_indicators(db_conn):
+    """Habit list uses [*] for developing and ○ for maintaining habits."""
+    dev = _sample_habit(name="Meditate", stage='developing')
+    maint = _sample_habit(name="Yoga", stage='maintaining')
+    create_habit(db_conn, dev)
+    create_habit(db_conn, maint)
+    db_conn.commit()
+
+    update, message = _make_update("/habit")
+    context = MagicMock()
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.habits.get_connection", return_value=_NoClose(db_conn)):
+        asyncio.run(habit_cmd(update, context))
+
+    text = message.reply_text.call_args[0][0]
+    assert "[*]" in text       # developing marker
+    assert "○" in text         # maintaining marker
+    assert "1 developing" in text
+    assert "1 maintaining" in text

@@ -15,7 +15,7 @@ Phase 2 — Telegram Bot        Capture, carry-over, and config via bot       �
 Phase 3 — Intelligence        Triage agent, decomposition, constraint lookup ✅
 Phase 4 — Habits & Stacks     Quota tracking, habit stacking, pace nudges   ✅
 Phase 5 — Task Management     /task command, priority control via NL        ✅
-Phase 6 — Habit Stages        Developing/maintaining stages, maintenance block
+Phase 6 — Habit Stages        Developing/maintaining stages, maintenance block  ✅
 ```
 
 Each phase has a clear "done" definition and a smoke test so you know when to
@@ -449,7 +449,7 @@ Telegram message
 
 ---
 
-## Phase 6 — Habit Stages (Developing / Maintaining)
+## Phase 6 — Habit Stages (Developing / Maintaining) ✅ Complete
 **Goal: enforce focus on habit formation while keeping established habits on paper.**
 
 Habit science says build one habit at a time. This phase adds a two-stage model:
@@ -458,65 +458,64 @@ Habit science says build one habit at a time. This phase adds a two-stage model:
 
 ### 6.1 Schema & Migration
 
-- [ ] Add migration 3: `ALTER TABLE habits ADD COLUMN stage TEXT NOT NULL DEFAULT 'developing'`
-- [ ] Add migration 4: `ALTER TABLE habits ADD COLUMN consecutive_windows INTEGER NOT NULL DEFAULT 0`
-- [ ] Add migration 5: `ALTER TABLE habits ADD COLUMN promoted_at TEXT`
-- [ ] Update `db/models.py` — add `stage`, `consecutive_windows`, `promoted_at` fields to `Habit`
-- [ ] Update `db/queries.py` — `update_habit_stage`, `increment_habit_streak`, `reset_habit_streak`
+- [x] Add migration 3: `ALTER TABLE habits ADD COLUMN stage TEXT NOT NULL DEFAULT 'developing'`
+- [x] Add migration 4: `ALTER TABLE habits ADD COLUMN consecutive_windows INTEGER NOT NULL DEFAULT 0`
+- [x] Add migration 5: `ALTER TABLE habits ADD COLUMN promoted_at TEXT`
+- [x] Update `db/models.py` — add `stage`, `consecutive_windows`, `promoted_at` fields to `Habit`
+- [x] Update `db/queries.py` — `_row_to_habit`, `create_habit`, `update_habit` include all new fields
+- [x] Update `db/queries.py` — `update_habit_stage`, `increment_habit_consecutive_windows`, `reset_habit_consecutive_windows`, `count_developing_habits`
 
-### 6.2 Formatter — Maintenance Block
+### 6.2 Formatter — Stage Indicators & Quota in Chains ✅ (pre-Phase 6 partial)
 
-- [ ] `render_maintenance_block(habits, stacks, today)` — one 42-char slip for all maintaining items:
-  - Standalone maintaining habit → `○ Habit name`
-  - All-maintaining stack → `○ Habit A → Habit B` (arrow preserved as cue)
-  - Habits/stacks whose quota is already met this window are omitted
-- [ ] Update `render_chain` to handle **mixed stacks** (developing + maintaining members):
-  - Developing member → full progress bar line (existing behaviour)
-  - Maintaining member → `○ Name` (checkbox only, no progress bar)
-- [ ] All formatter changes must hold the 42-char line invariant
+- [x] `render_habit`: show `[*] ` prefix for developing habits; no prefix for maintaining
+- [x] `render_chain`: replaced `[+] ` prefix with ` │` box-drawing connector between habits
+- [x] `render_chain`: add optional `progress` param — shows per-habit quota slots when provided
+- [x] `render_chain`: show `[*] ` for developing members; no prefix for maintaining members
+- [x] Extract `_days_left(window, today)` helper shared by both render functions
+- [x] All changes hold the 42-char line invariant
+- [x] `agents/morning.py` — `_build_chains` fetches per-habit progress and passes to `render_chain`
+
+- [x] `render_maintenance_block(habits, stacks, today)` — one 42-char MAINTAIN slip for all maintaining items:
+  - Standalone maintaining habit → `○ Habit name` + quota slots
+  - All-maintaining stack → `○ A / │ / ○ B` with connector and per-habit quota slots
+- [x] All formatter changes hold the 42-char line invariant
 
 ### 6.3 Morning Agent — Stage-Aware Assembly
 
-- [ ] Separate habits into developing and maintaining before assembly
-- [ ] Developing habits (standalone) → full habit slip each (existing behaviour)
-- [ ] Mixed stacks (any developing member) → full chain slip (mixed format from 6.2)
-  - Maintaining member within a mixed stack is omitted from the maintenance block
-- [ ] All-maintaining stacks + standalone maintaining habits → one `render_maintenance_block` slip
-  - Energy cost: **1 pt** for the entire block (vs 3 per developing habit)
-  - If no maintaining habits are due today, no block slip is generated
-- [ ] Update `_build_standalone_habits` and `_build_chains` to respect stage
+- [x] Separate habits into developing and maintaining before assembly
+- [x] Developing habits (standalone) → full habit slip each (`_build_standalone_habits` skips maintaining)
+- [x] Mixed stacks (any developing member) → full chain slip (existing behaviour)
+- [x] All-maintaining stacks + standalone maintaining habits → one `render_maintenance_block` slip via `_build_maintenance_block`
+  - Energy cost: **1 pt** for the entire block
+- [x] Update `_build_standalone_habits` and `_build_chains` to respect stage
 
 ### 6.4 Habit Limit Enforcement (Bot)
 
-- [ ] `bot/handlers/habits.py`: when adding a new developing habit, check count of active developing habits
-- [ ] If already at `HABIT_MAX_DEVELOPING` (3), bot replies:
-  *"You already have 3 habits in development (A, B, C). Graduate one or add this as maintaining instead?"*
-- [ ] Offer inline buttons: `[Graduate A]`, `[Graduate B]`, `[Graduate C]`, `[Add as maintaining]`
-- [ ] `/habit graduate [name]` — manual promotion; confirmation reply with summary of what changes
+- [x] `bot/handlers/habits.py`: when adding a new developing habit, check count of active developing habits
+- [x] If already at `HABIT_MAX_DEVELOPING` (3), bot replies with instruction to graduate one first
+- [x] `/habit graduate [name]` — manual promotion; confirmation reply
+- [x] `habit_grad:<action>:<habit_id>` inline button callback handler registered in `bot.py`
+- [x] `agents/nl_config.py` — `"graduate"` added to `_HABIT_SYSTEM` action list
 
 ### 6.5 Auto-Promotion (Evening Agent)
 
-- [ ] After each quota window closes (Monday for weekly, 1st for monthly), for each active habit:
-  - If quota was met this window: `consecutive_windows += 1`
-  - If quota was missed: `consecutive_windows = 0`
-- [ ] When `consecutive_windows >= HABIT_PROMOTION_THRESHOLD` (default 8):
-  - Set `stage = 'maintaining'`, record `promoted_at`, reset streak counter
-  - Send Telegram notification: *"Meditate has been consistent for 8 weeks — promoted to maintaining. You now have a slot open to develop a new habit."*
-- [ ] Add `HABIT_MAX_DEVELOPING = 3` and `HABIT_PROMOTION_THRESHOLD = 8` to `config/settings.py`
+- [x] After each quota window closes (Sunday for weekly, last day of month for monthly), `_check_window_promotions` increments or resets streaks
+- [x] When `consecutive_windows >= HABIT_PROMOTION_THRESHOLD` (8): auto-promotes to 'maintaining', records `promoted_at`, sends Telegram notification
+- [x] Promotion check runs before the early-return guard in `run_send` (fires even on quiet evenings)
+- [x] Add `HABIT_MAX_DEVELOPING = 3` and `HABIT_PROMOTION_THRESHOLD = 8` to `config/settings.py`
 
 ### 6.6 /habit List Update
 
-- [ ] `/habit` command shows stage alongside each habit:
-  - Developing: `🌱 Meditate  3×/week  [X X -]  on pace`
-  - Maintaining: `✓ Cold shower  5×/week  maintaining (12 weeks)`
-- [ ] Stage summary line at top: *"2 developing · 3 maintaining"*
+- [x] `/habit` command shows `[*] name` for developing and `○ name` for maintaining
+- [x] Stage summary line at top: `N developing · M maintaining`
 
 ### 6.7 Tests
 
-- [ ] `test_formatter.py`: maintenance block renders correctly; mixed chain renders correctly; width invariant holds
-- [ ] `test_habit_tracker.py`: auto-promotion threshold logic; streak increment/reset; window close detection
-- [ ] `test_morning.py`: maintaining habits aggregated into one slip; mixed stack uses chain slip not block; energy cost of block = 1
-- [ ] `test_habits.py`: 3-habit developing limit enforced; `/habit graduate` promotes correctly
+- [x] `test_formatter.py`: `[*]` marker for developing habits in `render_habit` and `render_chain`; `│` connector; progress lines in chain; mixed stages; width invariant holds
+- [x] `test_formatter.py`: `render_maintenance_block` — circle prefix, progress slots, stack connectors, width invariant
+- [x] `test_evening.py`: streak increment on quota met, streak reset on missed quota, window-close detection (Sunday/month-end), auto-promotion at threshold, no-op on non-boundary days
+- [x] `test_morning.py`: all-maintaining habits aggregate into one block slip (energy=1); mixed stack stays as chain slip; maintaining habit skipped by standalone builder
+- [x] `test_habits.py`: 3-habit developing limit enforced, `/habit graduate` promotes stage, `habit_grad_callback` updates DB, list shows stage markers
 
 ### Phase 6 Smoke Test
 > Add a 4th developing habit via Telegram — bot prompts to graduate or add as maintaining.

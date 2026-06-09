@@ -33,7 +33,7 @@ load_dotenv()
 
 from loguru import logger
 
-from agents.formatter import render_chain, render_habit, render_oneoff, render_recurring, render_subtask
+from agents.formatter import render_chain, render_habit, render_maintenance_block, render_oneoff, render_recurring, render_subtask
 from agents.habit_tracker import get_progress, should_print_today
 from agents.printer import check_reachable, print_batch
 from config.log_setup import setup
@@ -61,6 +61,12 @@ from db.queries import (
 
 def _eff_energy(task: Task) -> int:
     return task.energy_score if task.energy_score is not None else DEFAULT_ENERGY_SCORE
+
+
+def _habit_eff_energy(habit) -> int:
+    """Effective energy for a habit: stored score +1 if developing, clamped to 5."""
+    bonus = 1 if habit.stage == 'developing' else 0
+    return min(habit.energy_score + bonus, 5)
 
 
 # ── Constraint filtering ──────────────────────────────────────────────────────
@@ -137,14 +143,18 @@ def _render_task_slip(task: Task, conn, today: date) -> str:
 
 # ── Habit/chain assembly ──────────────────────────────────────────────────────
 
-def _build_chains(conn, today: date) -> tuple[list[tuple], set[str]]:
-    """Return (chain_slips, covered_habit_ids).
+def _build_chains(
+    conn, today: date
+) -> tuple[list[tuple], set[str], list[tuple]]:
+    """Return (chain_slips, covered_habit_ids, maintaining_stacks).
 
-    chain_slips: list of (slip_text, None, energy) for each printable stack.
-    covered_habit_ids: habit IDs spoken for by a chain today.
+    chain_slips: (slip_text, None, energy) for printable developing/mixed stacks.
+    covered_habit_ids: habit IDs spoken for by any stack today.
+    maintaining_stacks: (HabitStack, list[Habit]) for all-maintaining stacks.
     """
     chain_slips = []
     covered: set[str] = set()
+    maintaining_stacks = []
 
     for stack in list_active_stacks(conn):
         if not stack.steps:
@@ -153,32 +163,86 @@ def _build_chains(conn, today: date) -> tuple[list[tuple], set[str]]:
         habits = [h for h in habits if h and h.active]
         if len(habits) != len(stack.steps):
             continue  # some habits missing/deactivated
+        covered.update(h.id for h in habits)
+
+        all_maintaining = all(h.stage == 'maintaining' for h in habits)
+        if all_maintaining:
+            maintaining_stacks.append((stack, habits))
+            logger.info(
+                f'morning: maintaining chain — {" → ".join(h.name for h in habits)}'
+            )
+            continue
+
         if not all(should_print_today(conn, h, today) for h in habits):
             continue
-        slip = render_chain(stack, habits, today)
-        energy = DEFAULT_ENERGY_SCORE * len(habits)
+        habit_progress = [get_progress(conn, h, today) for h in habits]
+        slip = render_chain(stack, habits, today, progress=habit_progress)
+        energy = sum(_habit_eff_energy(h) for h in habits)
         chain_slips.append((slip, None, energy))
-        covered.update(h.id for h in habits)
         logger.info(
             f'morning: chain — {" → ".join(h.name for h in habits)} ({energy} pts)'
         )
 
-    return chain_slips, covered
+    return chain_slips, covered, maintaining_stacks
 
 
 def _build_standalone_habits(conn, today: date, covered: set[str]) -> list[tuple]:
-    """Return (slip_text, None, energy) for printable habits not in a chain."""
+    """Return (slip_text, None, energy) for printable developing habits not in a chain."""
     slips = []
     for habit in list_active_habits(conn):
         if habit.id in covered:
             continue
+        if habit.stage == 'maintaining':
+            continue  # maintaining habits go in the maintenance block
         if not should_print_today(conn, habit, today):
             continue
         done, quota = get_progress(conn, habit, today)
         slip = render_habit(habit, done, quota, today)
-        slips.append((slip, None, DEFAULT_ENERGY_SCORE))
+        slips.append((slip, None, _habit_eff_energy(habit)))
         logger.info(f'morning: standalone habit — {habit.name!r} ({done}/{quota})')
     return slips
+
+
+def _build_maintenance_block(
+    conn,
+    today: date,
+    covered: set[str],
+    maintaining_stacks: list[tuple],
+) -> list[tuple]:
+    """Return [(slip, None, 1)] if any maintaining items exist, else []."""
+    m_habits = []
+    m_habits_progress = []
+    for habit in list_active_habits(conn):
+        if habit.id in covered:
+            continue
+        if habit.stage != 'maintaining':
+            continue
+        done, quota = get_progress(conn, habit, today)
+        m_habits.append(habit)
+        m_habits_progress.append((done, quota))
+        logger.info(f'morning: maintaining habit — {habit.name!r} ({done}/{quota})')
+
+    m_stacks = []
+    m_stack_progress = []
+    for stack, habits in maintaining_stacks:
+        prog = [get_progress(conn, h, today) for h in habits]
+        m_stacks.append((stack, habits))
+        m_stack_progress.append(prog)
+
+    if not m_habits and not m_stacks:
+        return []
+
+    slip = render_maintenance_block(
+        habits=m_habits,
+        stacks=m_stacks,
+        today=today,
+        habit_progress=m_habits_progress,
+        stack_progress=m_stack_progress,
+    )
+    logger.info(
+        f'morning: maintenance block — {len(m_habits)} habit(s), {len(m_stacks)} stack(s)'
+    )
+    return [(slip, None, 1)]
 
 
 def _build_recurring_slips(conn, today: date) -> list[tuple]:
@@ -242,17 +306,20 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     """Core logic: assemble batch from DB, print, mark printed. Returns True on success."""
     _today = today or date.today()
 
-    # 1. Habit chains
-    chain_slips, covered_habit_ids = _build_chains(conn, _today)
+    # 1. Habit chains (developing/mixed → chain slips; all-maintaining → maintenance block)
+    chain_slips, covered_habit_ids, maintaining_stacks = _build_chains(conn, _today)
 
-    # 2. Standalone habits
+    # 2. Standalone developing habits
     habit_slips = _build_standalone_habits(conn, _today, covered_habit_ids)
 
     # 3. Recurring
     recurring_slips = _build_recurring_slips(conn, _today)
 
+    # 4. Maintenance block (all maintaining habits/stacks; energy=1)
+    maintenance_slips = _build_maintenance_block(conn, _today, covered_habit_ids, maintaining_stacks)
+
     # Pre-allocated slots count against the budget before tasks get a look-in
-    pre_allocated = chain_slips + habit_slips + recurring_slips
+    pre_allocated = chain_slips + habit_slips + recurring_slips + maintenance_slips
     pre_energy = sum(e for _, _, e in pre_allocated)
     pre_count = len(pre_allocated)
 
@@ -279,8 +346,8 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     logger.info(
         f'morning: {len(all_slips)} slip(s) — '
         f'{len(chain_slips)} chain(s), {len(habit_slips)} habit(s), '
-        f'{len(recurring_slips)} recurring, {len(task_slips)} task(s) '
-        f'— {total_energy} energy pts'
+        f'{len(recurring_slips)} recurring, {len(maintenance_slips)} maintain, '
+        f'{len(task_slips)} task(s) — {total_energy} energy pts'
     )
 
     # 5. Print

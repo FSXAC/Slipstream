@@ -19,6 +19,31 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         "Add url to tasks",
         "ALTER TABLE tasks ADD COLUMN url TEXT;",
     ),
+    (
+        3,
+        "Add stage to habits (developing/maintaining)",
+        "ALTER TABLE habits ADD COLUMN stage TEXT NOT NULL DEFAULT 'developing';",
+    ),
+    (
+        4,
+        "Add consecutive_windows to habits",
+        "ALTER TABLE habits ADD COLUMN consecutive_windows INTEGER NOT NULL DEFAULT 0;",
+    ),
+    (
+        5,
+        "Add promoted_at to habits",
+        "ALTER TABLE habits ADD COLUMN promoted_at TEXT;",
+    ),
+    (
+        6,
+        "Add daily_stats table for energy tracking",
+        "CREATE TABLE IF NOT EXISTS daily_stats (date TEXT PRIMARY KEY, energy_completed INTEGER NOT NULL DEFAULT 0);",
+    ),
+    (
+        7,
+        "Add energy_score to habits",
+        "ALTER TABLE habits ADD COLUMN energy_score INTEGER NOT NULL DEFAULT 3;",
+    ),
 ]
 
 

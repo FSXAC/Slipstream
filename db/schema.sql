@@ -77,3 +77,8 @@ CREATE TABLE IF NOT EXISTS shopping_items (
     added_at        TEXT NOT NULL DEFAULT (datetime('now')),
     purchased_at    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS daily_stats (
+    date            TEXT PRIMARY KEY,
+    energy_completed INTEGER NOT NULL DEFAULT 0
+);

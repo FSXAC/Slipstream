@@ -16,8 +16,12 @@ STALE_TASK_DAYS = 14
 
 # Habit stacks
 MAX_STACK_LENGTH = 3
-DEFAULT_HABIT_ENERGY = 3      # energy pts per habit step (no per-habit score yet)
+DEFAULT_HABIT_ENERGY = 3      # fallback when energy_score is unavailable (API failure)
 HABIT_COMPLETION_MODE = "optimistic"  # "optimistic" | "pessimistic"
+
+# Habit stages
+HABIT_MAX_DEVELOPING = 3       # max habits in 'developing' stage at once
+HABIT_PROMOTION_THRESHOLD = 8  # consecutive quota-met windows to auto-promote
 
 # Morning overflow notification
 OVERFLOW_PRIORITY_THRESHOLD = 5.0  # notify if unprinted task has priority >= this

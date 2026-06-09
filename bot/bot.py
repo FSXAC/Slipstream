@@ -43,6 +43,7 @@ def main() -> None:
     # Commands
     app.add_handler(CommandHandler("ping", commands.ping))
     app.add_handler(CommandHandler("list", commands.list_tasks))
+    app.add_handler(CommandHandler("more", commands.more_cmd))
     app.add_handler(CommandHandler("sl", commands.shopping_list))
     app.add_handler(CommandHandler("shoppinglist", commands.shopping_list))
     app.add_handler(CommandHandler("note", commands.note_cmd))
@@ -61,6 +62,9 @@ def main() -> None:
 
     # Stale task review buttons (must be before the carryover catch-all)
     app.add_handler(CallbackQueryHandler(stale.handle, pattern='^stale:'))
+
+    # Habit graduation buttons (must be before the habit check-in catch-all)
+    app.add_handler(CallbackQueryHandler(habits.habit_grad_callback, pattern='^habit_grad:'))
 
     # Habit check-in buttons (must be before the carryover catch-all)
     app.add_handler(CallbackQueryHandler(habit_checkin.handle, pattern='^habit_'))

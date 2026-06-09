@@ -1,4 +1,4 @@
-"""Bot command handlers — /ping, /list, /sl, /note, /help, /version."""
+"""Bot command handlers — /ping, /list, /sl, /note, /more, /help, /version."""
 from datetime import date
 
 from loguru import logger
@@ -8,7 +8,7 @@ from telegram.ext import ContextTypes
 from bot.security import authorized
 from config.settings import BOT_VERSION
 from db.init import get_connection
-from db.queries import list_tasks_by_status, list_unpurchased
+from db.queries import list_tasks_by_status, list_unpurchased, mark_task_printed
 
 _LIST_LIMIT = 10
 
@@ -91,6 +91,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "*Slipstream*\n\n"
         "*Commands*\n"
         "/list — show your backlog\n"
+        "/more — print one more top-priority backlog task\n"
         "/sl — show shopping list \\(or /shoppinglist\\)\n"
         "/note [text] — print a note slip immediately\n"
         "/task [command] — escalate, defer, cancel, or rename a task\n"
@@ -143,6 +144,47 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "`/stack remove meditate` — remove stack starting with a habit"
     )
     await update.message.reply_text(text, parse_mode="Markdown")
+
+
+@authorized
+async def more_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Print one more top-priority backlog task."""
+    from agents.morning import _defer_business_hours, _render_task_slip
+    from agents.printer import check_reachable, print_batch
+
+    today = date.today()
+    conn = get_connection()
+    try:
+        backlog = list_tasks_by_status(conn, 'backlog')
+        backlog = _defer_business_hours(backlog, today)
+        if not backlog:
+            await update.message.reply_text("Backlog is empty.")
+            return
+
+        task = backlog[0]  # list_tasks_by_status returns priority DESC
+
+        if not check_reachable():
+            logger.error('/more: printer not reachable')
+            await update.message.reply_text("Printer not reachable.")
+            return
+
+        slip = _render_task_slip(task, conn, today)
+        ok = print_batch([slip], print_type='morning', task_ids=[task.id], conn=conn,
+                         qr_data_list=[task.url])
+        if ok:
+            mark_task_printed(conn, task.id, 'morning')
+            conn.commit()
+            logger.info(f'/more printed: {task.title!r} task_id={task.id}')
+            await update.message.reply_text(f"Printed: *{task.title}*", parse_mode="Markdown")
+        else:
+            conn.rollback()
+            await update.message.reply_text("Print failed.")
+    except Exception as exc:
+        logger.exception(f'/more error: {exc}')
+        conn.rollback()
+        await update.message.reply_text("Error printing task.")
+    finally:
+        conn.close()
 
 
 @authorized
