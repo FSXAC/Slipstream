@@ -7,7 +7,7 @@ import pytest
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.handlers.carryover import (
-    _carryover, _done, _done_all, _remove_task_row, handle,
+    _carryover, _done, _done_all, _relabel_done_all, _remove_task_row, handle,
 )
 from db.models import Task
 from db.queries import create_task, list_tasks_by_status
@@ -31,7 +31,7 @@ def _kb(*task_ids: str) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(f"↩ t{i}", callback_data=f"carry:{tid}")]
         for i, tid in enumerate(task_ids)
     ]
-    rows.append([InlineKeyboardButton("✓ Clear all", callback_data="done_all")])
+    rows.append([InlineKeyboardButton("✓ All done", callback_data="done_all")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -119,6 +119,40 @@ def test_remove_task_row_preserves_done_all():
     new_kb = _remove_task_row(kb, 'only')
     data_values = [btn.callback_data for row in new_kb.inline_keyboard for btn in row]
     assert 'done_all' in data_values
+
+
+# ── _relabel_done_all ─────────────────────────────────────────────────────────
+
+def test_relabel_done_all_changes_label():
+    kb = _kb('aaa', 'bbb')
+    new_kb = _relabel_done_all(kb)
+    labels = [btn.text for row in new_kb.inline_keyboard for btn in row]
+    assert '✓ Done the rest' in labels
+    assert '✓ All done' not in labels
+
+
+def test_relabel_done_all_preserves_callback_data():
+    kb = _kb('x')
+    new_kb = _relabel_done_all(kb)
+    data_values = [btn.callback_data for row in new_kb.inline_keyboard for btn in row]
+    assert 'done_all' in data_values
+
+
+def test_relabel_done_all_idempotent():
+    kb = _kb('x')
+    kb2 = _relabel_done_all(kb)
+    kb3 = _relabel_done_all(kb2)
+    labels2 = [btn.text for row in kb2.inline_keyboard for btn in row]
+    labels3 = [btn.text for row in kb3.inline_keyboard for btn in row]
+    assert labels2 == labels3
+
+
+def test_relabel_done_all_preserves_carry_rows():
+    kb = _kb('aaa', 'bbb')
+    new_kb = _relabel_done_all(kb)
+    data_values = [btn.callback_data for row in new_kb.inline_keyboard for btn in row]
+    assert 'carry:aaa' in data_values
+    assert 'carry:bbb' in data_values
 
 
 # ── handle — unauthorized user (closes Phase 2.1 callback coverage) ───────────

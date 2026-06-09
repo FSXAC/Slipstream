@@ -17,6 +17,7 @@ STALE_TASK_DAYS = 14
 # Habit stacks
 MAX_STACK_LENGTH = 3
 DEFAULT_HABIT_ENERGY = 3      # energy pts per habit step (no per-habit score yet)
+HABIT_COMPLETION_MODE = "optimistic"  # "optimistic" | "pessimistic"
 
 # Morning overflow notification
 OVERFLOW_PRIORITY_THRESHOLD = 5.0  # notify if unprinted task has priority >= this
@@ -36,4 +37,4 @@ SLIP_WIDTH = 42        # characters at 80mm thermal font
 DB_PATH = Path(__file__).parent.parent / "slipstream.db"
 
 # App version
-BOT_VERSION = "0.07"
+BOT_VERSION = "0.08"

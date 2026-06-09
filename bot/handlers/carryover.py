@@ -3,7 +3,7 @@ import sqlite3
 from typing import Optional
 
 from loguru import logger
-from telegram import InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from bot.security import authorized
@@ -45,6 +45,20 @@ def _remove_task_row(
     return InlineKeyboardMarkup(new_rows)
 
 
+def _relabel_done_all(keyboard: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
+    """Relabel the done_all button to '✓ Done the rest' after a carry tap."""
+    updated_rows = []
+    for row in keyboard.inline_keyboard:
+        new_row = [
+            InlineKeyboardButton("✓ Done the rest", callback_data='done_all')
+            if btn.callback_data == 'done_all'
+            else btn
+            for btn in row
+        ]
+        updated_rows.append(new_row)
+    return InlineKeyboardMarkup(updated_rows)
+
+
 @authorized
 async def handle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
@@ -79,6 +93,7 @@ async def handle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
         logger.info(f'carryover.carry user_id={user_id} task_id={task_id}')
         new_kb = _remove_task_row(query.message.reply_markup, task_id)
+        new_kb = _relabel_done_all(new_kb)
         await query.edit_message_reply_markup(reply_markup=new_kb)
         return
 

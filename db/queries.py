@@ -509,3 +509,24 @@ def mark_all_purchased(conn: sqlite3.Connection) -> int:
 
 def delete_shopping_item(conn: sqlite3.Connection, item_id: str) -> None:
     conn.execute("DELETE FROM shopping_items WHERE id = ?", (item_id,))
+
+
+# ── HabitCompletion helpers ───────────────────────────────────────────────────
+
+def delete_todays_completion(
+    conn: sqlite3.Connection,
+    habit_id: str,
+    today,
+) -> bool:
+    """Delete the most recent completion for habit_id logged today. Returns True if deleted."""
+    today_str = today.isoformat() if hasattr(today, 'isoformat') else str(today)
+    row = conn.execute(
+        """SELECT id FROM habit_completions
+           WHERE habit_id = ? AND date(completed_at) = ?
+           ORDER BY completed_at DESC LIMIT 1""",
+        (habit_id, today_str),
+    ).fetchone()
+    if row:
+        conn.execute("DELETE FROM habit_completions WHERE id = ?", (row[0],))
+        return True
+    return False

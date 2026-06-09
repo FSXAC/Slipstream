@@ -1,11 +1,20 @@
 """Tests for agents/evening.py — keyboard builder, timeout, run_send."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 
-from agents.evening import _build_keyboard, _run_timeout_with_conn, run_send
-from db.models import Task
-from db.queries import create_task, get_task, list_tasks_by_status
+from agents.evening import (
+    _build_habit_keyboard,
+    _build_keyboard,
+    _get_checkin_habits,
+    _run_timeout_with_conn,
+    run_send,
+)
+from db.models import Habit, Task
+from db.queries import create_habit, create_task, get_task, list_tasks_by_status
+
+MONDAY = date(2026, 6, 1)
 
 
 # ── _build_keyboard ───────────────────────────────────────────────────────────
@@ -182,3 +191,129 @@ def test_run_send_printed_tasks_excluded_from_stale(db_conn):
     run_send(_sender=lambda _: None, _stale_sender=received_stale.append, _conn=db_conn)
 
     assert received_stale == []
+
+
+# ── habit check-in keyboard ───────────────────────────────────────────────────
+
+def _make_habit(name='Meditate', quota=5) -> Habit:
+    return Habit(
+        name=name, prints_as=name, quota=quota, window='week',
+        preferred_days=[], rest_days=[], nudge_threshold=0.5,
+        show_progress=True, notes='', active=True,
+    )
+
+
+def test_build_habit_keyboard_optimistic_has_missed_buttons():
+    habits = [_make_habit('Run'), _make_habit('Read')]
+    kb = _build_habit_keyboard(habits, 'optimistic')
+    all_data = [btn.callback_data for row in kb.inline_keyboard for btn in row]
+    assert any(d.startswith('habit_missed:') for d in all_data)
+    assert 'habit_alldone' in all_data
+    assert not any(d.startswith('habit_done:') for d in all_data)
+
+
+def test_build_habit_keyboard_pessimistic_has_done_buttons():
+    habits = [_make_habit('Run')]
+    kb = _build_habit_keyboard(habits, 'pessimistic')
+    all_data = [btn.callback_data for row in kb.inline_keyboard for btn in row]
+    assert any(d.startswith('habit_done:') for d in all_data)
+    assert 'habit_nonedone' in all_data
+    assert not any(d.startswith('habit_missed:') for d in all_data)
+
+
+def test_build_habit_keyboard_long_name_truncated():
+    habit = _make_habit('A' * 50)
+    kb = _build_habit_keyboard([habit], 'optimistic')
+    label = kb.inline_keyboard[0][0].text
+    assert len(label) <= 42  # '✗ Missed: ' (10) + 30 chars + '…'
+
+
+# ── _get_checkin_habits ───────────────────────────────────────────────────────
+
+def test_get_checkin_habits_returns_behind_pace_habit(db_conn):
+    habit = _make_habit('Meditate', quota=5)
+    create_habit(db_conn, habit)
+    db_conn.commit()
+
+    result = _get_checkin_habits(db_conn, MONDAY)
+    assert any(h.id == habit.id for h in result)
+
+
+def test_get_checkin_habits_excludes_quota_met_habit(db_conn):
+    habit = _make_habit('Quick', quota=1)
+    create_habit(db_conn, habit)
+    db_conn.commit()
+    # Log one completion (meets quota=1)
+    from agents.habit_tracker import get_window_start
+    from db.queries import log_completion
+    ws = get_window_start(habit, MONDAY)
+    log_completion(db_conn, habit.id, window_start=ws)
+    db_conn.commit()
+
+    result = _get_checkin_habits(db_conn, MONDAY)
+    assert not any(h.id == habit.id for h in result)
+
+
+def test_get_checkin_habits_empty_when_no_habits(db_conn):
+    result = _get_checkin_habits(db_conn, MONDAY)
+    assert result == []
+
+
+# ── run_send with habit check-in ──────────────────────────────────────────────
+
+def test_run_send_pessimistic_does_not_auto_log(db_conn):
+    habit = _make_habit('Yoga', quota=3)
+    create_habit(db_conn, habit)
+    db_conn.commit()
+
+    with patch('agents.evening.HABIT_COMPLETION_MODE', 'pessimistic'):
+        run_send(_habit_sender=lambda h, m: None, _conn=db_conn, _today=MONDAY)
+
+    count = db_conn.execute(
+        "SELECT COUNT(*) FROM habit_completions WHERE habit_id = ?", (habit.id,)
+    ).fetchone()[0]
+    assert count == 0
+
+
+def test_run_send_optimistic_auto_logs_completion(db_conn):
+    habit = _make_habit('Yoga', quota=3)
+    create_habit(db_conn, habit)
+    db_conn.commit()
+
+    with patch('agents.evening.HABIT_COMPLETION_MODE', 'optimistic'):
+        run_send(_habit_sender=lambda h, m: None, _conn=db_conn, _today=MONDAY)
+
+    count = db_conn.execute(
+        "SELECT COUNT(*) FROM habit_completions WHERE habit_id = ?", (habit.id,)
+    ).fetchone()[0]
+    assert count == 1
+
+
+def test_run_send_optimistic_does_not_double_log(db_conn):
+    habit = _make_habit('Yoga', quota=5)
+    create_habit(db_conn, habit)
+    db_conn.commit()
+
+    with patch('agents.evening.HABIT_COMPLETION_MODE', 'optimistic'):
+        run_send(_habit_sender=lambda h, m: None, _conn=db_conn, _today=MONDAY)
+        run_send(_habit_sender=lambda h, m: None, _conn=db_conn, _today=MONDAY)
+
+    count = db_conn.execute(
+        "SELECT COUNT(*) FROM habit_completions WHERE habit_id = ?", (habit.id,)
+    ).fetchone()[0]
+    assert count == 1
+
+
+def test_run_send_habit_sender_receives_habits_and_mode(db_conn):
+    habit = _make_habit('Run', quota=3)
+    create_habit(db_conn, habit)
+    db_conn.commit()
+
+    received = []
+    with patch('agents.evening.HABIT_COMPLETION_MODE', 'pessimistic'):
+        run_send(_habit_sender=lambda h, m: received.append((h, m)), _conn=db_conn, _today=MONDAY)
+
+    assert len(received) == 1
+    habits_sent, mode_sent = received[0]
+    assert mode_sent == 'pessimistic'
+    assert any(h.id == habit.id for h in habits_sent)
