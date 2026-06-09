@@ -548,6 +548,41 @@ Habit science says build one habit at a time. This phase adds a two-stage model:
 
 ---
 
+## Phase 3.6 — Habit Check-In Redesign ✅ Complete
+
+Replaced the plain-text pace nudge with an interactive inline keyboard that matches the task carryover UI pattern.
+
+### 3.6.1 Configurable Check-In Mode ✅
+- [x] `HABIT_COMPLETION_MODE = "optimistic"` added to `config/settings.py` ("optimistic" | "pessimistic")
+- [x] `BOT_VERSION` bumped to `"0.08"`
+
+### 3.6.2 Evening Agent — Habit Check-In Keyboard ✅
+- [x] `_get_checkin_habits(conn, today)` — returns active habits where `should_print_today` is True
+- [x] `_build_habit_keyboard(habits, mode)` — "✗ Missed: X" buttons in optimistic, "✓ Done: X" in pessimistic
+- [x] `_already_logged_today(conn, habit_id, today)` — idempotency guard prevents double-logging on re-run
+- [x] `run_send` in optimistic mode auto-logs completions at 9pm send time; pessimistic mode sends without logging
+- [x] `run_send` signature: `_nudge_sender` replaced by `_habit_sender(habits, mode)`; `_today` injection added for testing
+- [x] Task carryover keyboard "✓ Clear all" → "✓ All done"
+
+### 3.6.3 Carryover Dynamic Label ✅
+- [x] `_relabel_done_all(keyboard)` in `carryover.py` — relabels "done_all" button to "✓ Done the rest" after first carry tap
+- [x] `carryover.handle` applies `_relabel_done_all` after each `carry:` tap
+
+### 3.6.4 Habit Check-In Handler ✅
+- [x] New `bot/handlers/habit_checkin.py` — handles `habit_alldone`, `habit_nonedone`, `habit_missed:{id}`, `habit_done:{id}`
+- [x] `habit_missed:` → `delete_todays_completion()` (undo auto-logged completion in optimistic)
+- [x] `habit_done:` → `log_completion()` (log in pessimistic)
+- [x] Dispatches on callback_data, not on `HABIT_COMPLETION_MODE` (robust to mode toggle)
+- [x] `_remove_habit_row(keyboard, habit_id)` handles both `habit_missed:` and `habit_done:` prefixes
+- [x] Registered in `bot.py` before carryover catch-all: `pattern='^habit_'`
+
+### 3.6.5 New DB Helper ✅
+- [x] `delete_todays_completion(conn, habit_id, today)` in `db/queries.py` — deletes most recent completion logged today, returns bool
+
+**Tests:** 4 new habit keyboard/check-in tests in `test_evening.py`; 4 new relabeling tests in `test_carryover.py`; `test_habit_checkin.py` with 8 tests covering all dispatch branches
+
+---
+
 ## Cross-Cutting Concerns
 
 ### Error Handling & Resilience
