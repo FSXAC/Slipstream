@@ -15,7 +15,7 @@ Phase 2 — Telegram Bot        Capture, carry-over, and config via bot       �
 Phase 3 — Intelligence        Triage agent, decomposition, constraint lookup ✅
 Phase 4 — Habits & Stacks     Quota tracking, habit stacking, pace nudges   ✅
 Phase 5 — Task Management     /task command, priority control via NL        ✅
-Phase 6 — Habit Stages        Developing/maintaining stages, maintenance block
+Phase 6 — Habit Stages        Developing/maintaining stages, maintenance block  ✅
 ```
 
 Each phase has a clear "done" definition and a smoke test so you know when to
@@ -449,7 +449,7 @@ Telegram message
 
 ---
 
-## Phase 6 — Habit Stages (Developing / Maintaining)
+## Phase 6 — Habit Stages (Developing / Maintaining) ✅ Complete
 **Goal: enforce focus on habit formation while keeping established habits on paper.**
 
 Habit science says build one habit at a time. This phase adds a two-stage model:
@@ -513,6 +513,9 @@ Habit science says build one habit at a time. This phase adds a two-stage model:
 
 - [x] `test_formatter.py`: `[*]` marker for developing habits in `render_habit` and `render_chain`; `│` connector; progress lines in chain; mixed stages; width invariant holds
 - [x] `test_formatter.py`: `render_maintenance_block` — circle prefix, progress slots, stack connectors, width invariant
+- [x] `test_evening.py`: streak increment on quota met, streak reset on missed quota, window-close detection (Sunday/month-end), auto-promotion at threshold, no-op on non-boundary days
+- [x] `test_morning.py`: all-maintaining habits aggregate into one block slip (energy=1); mixed stack stays as chain slip; maintaining habit skipped by standalone builder
+- [x] `test_habits.py`: 3-habit developing limit enforced, `/habit graduate` promotes stage, `habit_grad_callback` updates DB, list shows stage markers
 
 ### Phase 6 Smoke Test
 > Add a 4th developing habit via Telegram — bot prompts to graduate or add as maintaining.
