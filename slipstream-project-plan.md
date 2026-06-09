@@ -526,6 +526,28 @@ Habit science says build one habit at a time. This phase adds a two-stage model:
 
 ---
 
+## Phase 3.5 — Accuracy Fixes ✅ Complete
+
+### 3.5.1 NL Constraint Extraction ✅
+- [x] `_TRIAGE_SYSTEM` prompt updated with `constraint_type`/`constraint_note` fields and explicit constraint rules
+- [x] `triage_task()` returns 6-tuple: `(clean_title, energy, minutes, due_date, note, constraint)`; max_tokens bumped to 256
+- [x] `capture.py` merges inline bracket-tag constraint with triage-inferred constraint (`effective_constraint = inline_constraint or triage_constraint`)
+
+**Tests:** 4 new NL constraint tests in `test_triage.py`
+
+### 3.5.2 Clearer Bot Reply Format ✅
+- [x] Reply rewritten from mechanical `"Got it: *title*\n⚡ energy N · ~Xm"` to conversational `"Got it — *title*\nPrinting {note} · ~Xm · E=N\n⚠️ constraint"`
+- [x] Constraint note shown for all constraint types (business_hours, weekend_only, weekday_only, custom_window)
+
+### 3.5.3 Subtask Parent Reference on Morning Slip ✅
+- [x] `morning.py` imports `render_subtask` and `get_task`
+- [x] New `_render_task_slip(task, conn, today)` helper: fetches parent and calls `render_subtask` if `parent_id` set; falls back to `render_oneoff` if parent missing
+- [x] `task_slips` assembly uses `_render_task_slip` instead of bare `render_oneoff`
+
+**Tests:** 3 new subtask rendering tests in `test_morning.py`
+
+---
+
 ## Cross-Cutting Concerns
 
 ### Error Handling & Resilience
