@@ -34,6 +34,11 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         "Add promoted_at to habits",
         "ALTER TABLE habits ADD COLUMN promoted_at TEXT;",
     ),
+    (
+        6,
+        "Add daily_stats table for energy tracking",
+        "CREATE TABLE IF NOT EXISTS daily_stats (date TEXT PRIMARY KEY, energy_completed INTEGER NOT NULL DEFAULT 0);",
+    ),
 ]
 
 
