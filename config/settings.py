@@ -30,10 +30,10 @@ OVERFLOW_PRIORITY_THRESHOLD = 5.0  # notify if unprinted task has priority >= th
 MAX_RECURRING_ADVANCE_DAYS = 14    # surface recurring items this many days before due
 
 # Printer
-PRINTER_CONNECTION = "usb"   # "usb" or "network" — swap when Ethernet available
+PRINTER_CONNECTION = "network"  # "usb" or "network" — swap when Ethernet available
 USB_VENDOR_ID = 0x0FE6
 USB_PROD_ID   = 0x811E
-PRINTER_IP = ""  # set via .env: PRINTER_IP (network mode only)
+PRINTER_IP = "192.168.1.87"
 PRINTER_PORT = 9100
 SLIP_WIDTH = 42        # characters at 80mm thermal font
 
