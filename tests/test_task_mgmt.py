@@ -332,3 +332,118 @@ def test_task_unauthorized_ignored():
     with patch("bot.security.ALLOWED_IDS", {42}):
         asyncio.run(task_cmd(update, context))
     message.reply_text.assert_not_awaited()
+
+
+# ── /task print ───────────────────────────────────────────────────────────────
+
+def _mock_printer_ok(*a, **kw):
+    return True
+
+def _mock_printer_fail(*a, **kw):
+    return False
+
+
+def test_task_print_existing_backlog_task(db_conn):
+    create_task(db_conn, _task("Fix leaky faucet", status="backlog"))
+    db_conn.commit()
+
+    update, message = _make_update("/task print fix leaky faucet")
+    context = MagicMock()
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.task_mgmt.get_connection", return_value=_NoClose(db_conn)), \
+         patch("bot.handlers.task_mgmt.print_slip", return_value=True):
+        asyncio.run(task_cmd(update, context))
+
+    text = message.reply_text.call_args[0][0]
+    assert "Fix leaky faucet" in text
+    assert "Printed" in text
+
+    row = db_conn.execute(
+        "SELECT status, print_type FROM tasks WHERE title='Fix leaky faucet'"
+    ).fetchone()
+    assert row["status"] == "printed"
+    assert row["print_type"] == "morning"
+
+
+def test_task_print_creates_new_task_when_not_found(db_conn):
+    update, message = _make_update("/task print brand new task")
+    context = MagicMock()
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.task_mgmt.get_connection", return_value=_NoClose(db_conn)), \
+         patch("bot.handlers.task_mgmt.print_slip", return_value=True):
+        asyncio.run(task_cmd(update, context))
+
+    text = message.reply_text.call_args[0][0]
+    assert "brand new task" in text.lower()
+    assert "new" in text.lower()
+
+    row = db_conn.execute(
+        "SELECT status, print_type FROM tasks WHERE lower(title)='brand new task'"
+    ).fetchone()
+    assert row is not None
+    assert row["status"] == "printed"
+    assert row["print_type"] == "morning"
+
+
+def test_task_print_inbox_task(db_conn):
+    t = _task("Untriaged task", status="inbox")
+    create_task(db_conn, t)
+    db_conn.commit()
+
+    update, message = _make_update("/task print untriaged task")
+    context = MagicMock()
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.task_mgmt.get_connection", return_value=_NoClose(db_conn)), \
+         patch("bot.handlers.task_mgmt.print_slip", return_value=True):
+        asyncio.run(task_cmd(update, context))
+
+    row = db_conn.execute("SELECT status FROM tasks WHERE id=?", (t.id,)).fetchone()
+    assert row["status"] == "printed"
+
+
+def test_task_print_printer_failure_still_saves(db_conn):
+    update, message = _make_update("/task print buy milk")
+    context = MagicMock()
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.task_mgmt.get_connection", return_value=_NoClose(db_conn)), \
+         patch("bot.handlers.task_mgmt.print_slip", return_value=False):
+        asyncio.run(task_cmd(update, context))
+
+    text = message.reply_text.call_args[0][0]
+    assert "unreachable" in text.lower() or "printer" in text.lower()
+
+    row = db_conn.execute(
+        "SELECT status FROM tasks WHERE lower(title)='buy milk'"
+    ).fetchone()
+    assert row is not None
+    assert row["status"] == "printed"
+
+
+def test_task_print_empty_title_shows_hint(db_conn):
+    update, message = _make_update("/task print")
+    context = MagicMock()
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.task_mgmt.get_connection", return_value=_NoClose(db_conn)):
+        asyncio.run(task_cmd(update, context))
+
+    text = message.reply_text.call_args[0][0]
+    assert "print" in text.lower()
+
+
+def test_task_print_no_nl_parse_called(db_conn):
+    """print subcommand must not call the NL parser (no Haiku API call)."""
+    update, message = _make_update("/task print something quick")
+    context = MagicMock()
+
+    with patch("bot.security.ALLOWED_IDS", {42}), \
+         patch("bot.handlers.task_mgmt.get_connection", return_value=_NoClose(db_conn)), \
+         patch("bot.handlers.task_mgmt.print_slip", return_value=True), \
+         patch("bot.handlers.task_mgmt.parse_task_command") as mock_parse:
+        asyncio.run(task_cmd(update, context))
+
+    mock_parse.assert_not_called()

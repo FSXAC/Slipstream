@@ -10,14 +10,18 @@ from loguru import logger
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from agents.formatter import render_oneoff
 from agents.nl_config import parse_task_command
+from agents.printer import print_slip
 from agents.scorer import score_priority
 from bot.security import authorized
 from db.init import get_connection
 from db.models import Task
 from db.queries import (
+    create_task,
     get_task,
     list_tasks_by_status,
+    mark_task_printed,
     update_task_due_date,
     update_task_priority,
     update_task_status,
@@ -25,6 +29,7 @@ from db.queries import (
 )
 
 _ACTIVE_STATUSES = ('backlog', 'printed')
+_PRINT_SEARCH_STATUSES = ('inbox', 'backlog')
 
 
 def _find_task(conn, name: str) -> Optional[Task]:
@@ -35,6 +40,21 @@ def _find_task(conn, name: str) -> Optional[Task]:
     name_lower = name.lower()
     candidates = []
     for status in _ACTIVE_STATUSES:
+        candidates.extend(list_tasks_by_status(conn, status))
+
+    exact = [t for t in candidates if t.title.lower() == name_lower]
+    if len(exact) == 1:
+        return exact[0]
+
+    matches = [t for t in candidates if name_lower in t.title.lower()]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _find_task_for_print(conn, name: str) -> Optional[Task]:
+    """Like _find_task but searches inbox + backlog (not already-printed)."""
+    name_lower = name.lower()
+    candidates = []
+    for status in _PRINT_SEARCH_STATUSES:
         candidates.extend(list_tasks_by_status(conn, status))
 
     exact = [t for t in candidates if t.title.lower() == name_lower]
@@ -72,6 +92,52 @@ def _fmt_date(dt) -> str:
     return d.strftime('%b %-d')
 
 
+async def _handle_print(
+    update: Update,
+    title: str,
+    *,
+    _printer=None,
+) -> None:
+    """Find or create a task and print it immediately, bypassing triage."""
+    conn = get_connection()
+    try:
+        task = _find_task_for_print(conn, title)
+        new_task = task is None
+        if new_task:
+            task = Task(title=title, source="telegram", status="inbox")
+            create_task(conn, task)
+
+        mark_task_printed(conn, task.id, 'morning')
+        conn.commit()
+
+        slip = render_oneoff(task)
+        ok = print_slip(
+            slip,
+            print_type='morning',
+            task_id=task.id,
+            conn=conn,
+            qr_data=None,
+            _printer=_printer,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    logger.info(f'task_cmd: print {"new" if new_task else "existing"} — {task.title!r} ok={ok}')
+    if ok:
+        suffix = " (new)" if new_task else ""
+        await update.message.reply_text(
+            f"Printed: *{task.title}*{suffix}",
+            parse_mode="Markdown",
+        )
+    else:
+        suffix = " (new, " if new_task else " ("
+        await update.message.reply_text(
+            f"*{task.title}*{suffix}saved — printer unreachable.",
+            parse_mode="Markdown",
+        )
+
+
 @authorized
 async def task_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     raw = update.message.text or ''
@@ -81,6 +147,7 @@ async def task_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not text:
         await update.message.reply_text(
             "*Task management*\n\n"
+            "`/task print fix leaky faucet` — print immediately (bypass triage)\n"
             "`/task urgent call dentist` — highest priority\n"
             "`/task boost model kit session` — moderate bump\n"
             "`/task snooze pay tax 2 weeks` — defer 14 days\n"
@@ -90,6 +157,19 @@ async def task_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "`/task info call dentist` — show details",
             parse_mode="Markdown",
         )
+        return
+
+    # 'print' is unambiguous — skip NL triage entirely
+    lower = text.lower()
+    if lower.startswith('print ') or lower == 'print':
+        title = text[6:].strip()
+        if not title:
+            await update.message.reply_text(
+                "What should I print? Try: `/task print fix leaky faucet`",
+                parse_mode="Markdown",
+            )
+            return
+        await _handle_print(update, title)
         return
 
     today = date.today()
