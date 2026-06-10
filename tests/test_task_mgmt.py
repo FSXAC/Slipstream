@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from tests.helpers import _NoClose
-from bot.handlers.task_mgmt import _find_task, task_cmd
+from bot.handlers.task_mgmt import _find_task, _overlap_score, _resolve_task_for_print, task_cmd
 from db.models import Task
 from db.queries import create_task, get_task
 
@@ -31,7 +31,7 @@ def _task(title: str, status: str = 'backlog', **kwargs) -> Task:
     return Task(title=title, status=status, **kwargs)
 
 
-# ── _find_task ────────────────────────────────────────────────────────────────
+# ── _find_task + _overlap_score + _resolve_task_for_print ────────────────────
 
 def test_find_task_exact_match(db_conn):
     t = _task("Call dentist")
@@ -73,6 +73,64 @@ def test_find_task_searches_printed_too(db_conn):
     db_conn.execute("UPDATE tasks SET status='printed' WHERE id=?", (t.id,))
     db_conn.commit()
     assert _find_task(db_conn, "buy milk") is not None
+
+
+def test_find_task_fuzzy_match(db_conn):
+    create_task(db_conn, _task("watch this video"))
+    db_conn.commit()
+    # semantic paraphrase — no substring, but high word overlap
+    assert _find_task(db_conn, "watch that youtube video") is not None
+
+
+def test_find_task_fuzzy_no_match_below_threshold(db_conn):
+    create_task(db_conn, _task("buy groceries"))
+    db_conn.commit()
+    # completely different intent
+    assert _find_task(db_conn, "call dentist appointment") is None
+
+
+def test_overlap_score_identical():
+    assert _overlap_score("watch this video", "watch this video") == pytest.approx(1.0)
+
+
+def test_overlap_score_paraphrase():
+    score = _overlap_score("watch that youtube video", "watch this video")
+    assert score >= 0.35  # "watch" and "video" overlap
+
+
+def test_overlap_score_unrelated():
+    score = _overlap_score("buy groceries", "call dentist")
+    assert score == 0.0
+
+
+def test_resolve_task_for_print_exact(db_conn):
+    create_task(db_conn, _task("watch this video", status="backlog"))
+    db_conn.commit()
+    task, ambiguous = _resolve_task_for_print(db_conn, "watch this video")
+    assert task is not None and not ambiguous
+
+
+def test_resolve_task_for_print_fuzzy_single(db_conn):
+    create_task(db_conn, _task("watch this video", status="backlog"))
+    db_conn.commit()
+    task, ambiguous = _resolve_task_for_print(db_conn, "watch that youtube video")
+    assert task is not None
+    assert task.title == "watch this video"
+    assert not ambiguous
+
+
+def test_resolve_task_for_print_ambiguous(db_conn):
+    create_task(db_conn, _task("watch cooking video", status="backlog"))
+    create_task(db_conn, _task("watch travel video", status="backlog"))
+    db_conn.commit()
+    task, ambiguous = _resolve_task_for_print(db_conn, "watch video")
+    assert task is None
+    assert len(ambiguous) >= 2
+
+
+def test_resolve_task_for_print_no_match(db_conn):
+    task, ambiguous = _resolve_task_for_print(db_conn, "completely unrelated task")
+    assert task is None and not ambiguous
 
 
 # ── /task urgent ──────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@
 Supports NL escalation, deferral, cancellation, renaming, and info lookup.
 """
 import asyncio
+import re
 from datetime import date, datetime, timedelta
 from typing import Optional
 
@@ -31,11 +32,42 @@ from db.queries import (
 _ACTIVE_STATUSES = ('backlog', 'printed')
 _PRINT_SEARCH_STATUSES = ('inbox', 'backlog')
 
+_STOPWORDS = frozenset({
+    'a', 'an', 'the', 'this', 'that', 'these', 'those', 'my', 'your',
+    'our', 'their', 'it', 'its', 'is', 'are', 'was', 'were', 'to', 'of',
+    'for', 'in', 'on', 'at', 'with', 'and', 'or', 'but', 'not', 'be',
+    'by', 'from', 'some', 'one', 'do', 'did', 'does', 'so', 'if', 'up',
+    'out', 'as', 'me', 'we', 'he', 'she', 'they', 'get', 'go',
+})
+_FUZZY_THRESHOLD = 0.35
+
+
+def _significant_words(text: str) -> frozenset:
+    tokens = re.sub(r'[^a-z0-9 ]', ' ', text.lower()).split()
+    return frozenset(w for w in tokens if w not in _STOPWORDS and len(w) > 1)
+
+
+def _overlap_score(query: str, title: str) -> float:
+    q, t = _significant_words(query), _significant_words(title)
+    if not q or not t:
+        return 0.0
+    return len(q & t) / len(q | t)
+
+
+def _fuzzy_ranked(candidates: list[Task], name: str) -> list[tuple[Task, float]]:
+    """Return candidates above threshold sorted by score descending."""
+    scored = [(t, _overlap_score(name, t.title)) for t in candidates]
+    return sorted(
+        [(t, s) for t, s in scored if s >= _FUZZY_THRESHOLD],
+        key=lambda x: x[1], reverse=True,
+    )
+
 
 def _find_task(conn, name: str) -> Optional[Task]:
-    """Case-insensitive substring match across backlog + printed tasks.
+    """Case-insensitive match across backlog + printed tasks.
 
-    Returns the task if exactly one match; None if zero or ambiguous.
+    Priority: exact → substring → fuzzy (highest unique score).
+    Returns None when ambiguous at any level.
     """
     name_lower = name.lower()
     candidates = []
@@ -46,12 +78,28 @@ def _find_task(conn, name: str) -> Optional[Task]:
     if len(exact) == 1:
         return exact[0]
 
-    matches = [t for t in candidates if name_lower in t.title.lower()]
-    return matches[0] if len(matches) == 1 else None
+    sub = [t for t in candidates if name_lower in t.title.lower()]
+    if len(sub) == 1:
+        return sub[0]
+    if len(sub) > 1:
+        return None
+
+    ranked = _fuzzy_ranked(candidates, name)
+    if not ranked:
+        return None
+    best_score = ranked[0][1]
+    top = [t for t, s in ranked if s >= best_score - 0.05]
+    return top[0] if len(top) == 1 else None
 
 
-def _find_task_for_print(conn, name: str) -> Optional[Task]:
-    """Like _find_task but searches inbox + backlog (not already-printed)."""
+def _resolve_task_for_print(
+    conn, name: str
+) -> tuple[Optional[Task], list[Task]]:
+    """Resolve a task name for /task print.
+
+    Returns (task, []) on a clear match, (None, candidates) when ambiguous,
+    or (None, []) when there is genuinely no existing task (caller creates new).
+    """
     name_lower = name.lower()
     candidates = []
     for status in _PRINT_SEARCH_STATUSES:
@@ -59,10 +107,22 @@ def _find_task_for_print(conn, name: str) -> Optional[Task]:
 
     exact = [t for t in candidates if t.title.lower() == name_lower]
     if len(exact) == 1:
-        return exact[0]
+        return exact[0], []
 
-    matches = [t for t in candidates if name_lower in t.title.lower()]
-    return matches[0] if len(matches) == 1 else None
+    sub = [t for t in candidates if name_lower in t.title.lower()]
+    if len(sub) == 1:
+        return sub[0], []
+    if len(sub) > 1:
+        return None, sub
+
+    ranked = _fuzzy_ranked(candidates, name)
+    if not ranked:
+        return None, []
+    best_score = ranked[0][1]
+    top = [(t, s) for t, s in ranked if s >= best_score - 0.05]
+    if len(top) == 1:
+        return top[0][0], []
+    return None, [t for t, _ in top]
 
 
 def _ambiguous_reply(conn, name: str) -> str:
@@ -101,7 +161,15 @@ async def _handle_print(
     """Find or create a task and print it immediately, bypassing triage."""
     conn = get_connection()
     try:
-        task = _find_task_for_print(conn, title)
+        task, ambiguous = _resolve_task_for_print(conn, title)
+
+        if ambiguous:
+            lines = [f"Several tasks might match *{title}* — be more specific:"]
+            for t in ambiguous[:4]:
+                lines.append(f"• {t.title}")
+            await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+            return
+
         new_task = task is None
         if new_task:
             task = Task(title=title, source="telegram", status="inbox")
@@ -116,7 +184,7 @@ async def _handle_print(
             print_type='morning',
             task_id=task.id,
             conn=conn,
-            qr_data=None,
+            qr_data=task.url,
             _printer=_printer,
         )
         conn.commit()
@@ -125,7 +193,7 @@ async def _handle_print(
 
     logger.info(f'task_cmd: print {"new" if new_task else "existing"} — {task.title!r} ok={ok}')
     if ok:
-        suffix = " (new)" if new_task else ""
+        suffix = " *(new)*" if new_task else ""
         await update.message.reply_text(
             f"Printed: *{task.title}*{suffix}",
             parse_mode="Markdown",
