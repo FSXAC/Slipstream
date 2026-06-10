@@ -19,6 +19,7 @@ from db.queries import log_print
 
 if TYPE_CHECKING:
     from db.models import Task
+    from PIL import Image
 
 
 def _connect():
@@ -162,6 +163,27 @@ def print_batch(
     finally:
         if opened:
             _close(p)
+
+
+# ── Image API ─────────────────────────────────────────────────────────────────
+
+def print_image(img: 'Image.Image') -> bool:
+    """Print a PIL Image centered on the receipt, then cut. No DB logging."""
+    try:
+        p = _connect()
+    except Exception as exc:
+        logger.error(f'printer connect failed: {exc}')
+        return False
+    try:
+        p.image(img, center=True)
+        p.cut()
+        logger.info('print_image: ok')
+        return True
+    except Exception as exc:
+        logger.error(f'print_image failed: {exc}')
+        return False
+    finally:
+        _close(p)
 
 
 # ── Task-level API ────────────────────────────────────────────────────────────

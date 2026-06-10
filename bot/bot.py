@@ -11,7 +11,7 @@ from loguru import logger
 from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from bot.handlers import capture, carryover, commands, dedup, habit_checkin, habits, recurring, shopping, stacks, stale, task_mgmt
+from bot.handlers import capture, carryover, commands, dedup, habit_checkin, habits, photo, recurring, shopping, stacks, stale, task_mgmt
 from bot.security import ALLOWED_IDS
 from config.log_setup import setup
 from db.init import init_db
@@ -72,6 +72,9 @@ def main() -> None:
 
     # Carry-over inline keyboard callbacks (evening check-in)
     app.add_handler(CallbackQueryHandler(carryover.handle))
+
+    # Photo print (must come before text catch-all)
+    app.add_handler(MessageHandler(filters.PHOTO, photo.photo_handler))
 
     # Free-text capture (must come after command handlers)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, capture.handle_message))
