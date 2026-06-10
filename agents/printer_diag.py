@@ -54,7 +54,10 @@ def run_diag(conn=None, limit: int = 5, print_test: bool = False) -> DiagResult:
     test_error: Optional[str] = None
 
     if reachable:
-        paper_status = _query_paper(p)
+        # Skip paper status on USB — the RP820 does not support the real-time
+        # status command over USB, and calling it corrupts the connection state.
+        if mode == "network":
+            paper_status = _query_paper(p)
         if print_test:
             test_printed, test_error = _do_test_print(p)
         _close(p)
