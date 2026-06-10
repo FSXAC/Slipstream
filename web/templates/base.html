@@ -50,6 +50,21 @@
     }
     input:focus, textarea:focus { outline: 2px solid #1d4ed8; border-color: transparent; }
     input[readonly] { color: #6b7280; background: #141414; cursor: not-allowed; }
+
+    tr.row-link { cursor: pointer; }
+    th.actions-col, td.actions-col {
+      position: sticky; right: 0; z-index: 1;
+      box-shadow: -3px 0 8px rgba(0,0,0,0.5);
+      width: 56px;
+    }
+    th.actions-col { background: #1e1e1e; }
+    td.actions-col { background: #141414; }
+    tr:nth-child(even) td.actions-col { background: #191919; }
+    tr:hover td.actions-col { background: #1e293b; }
+    .id-cell { cursor: pointer; }
+    .id-cell:hover .id-short { color: #60a5fa; }
+    .copy-hint { color: #374151; margin-left: 3px; font-size: 10px; vertical-align: middle; }
+    .id-cell:hover .copy-hint { color: #60a5fa; }
   </style>
 </head>
 <body>
