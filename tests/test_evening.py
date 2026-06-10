@@ -268,7 +268,7 @@ def test_run_send_pessimistic_does_not_auto_log(db_conn):
     db_conn.commit()
 
     with patch('agents.evening.HABIT_COMPLETION_MODE', 'pessimistic'):
-        run_send(_habit_sender=lambda h, m: None, _conn=db_conn, _today=MONDAY)
+        run_send(_habit_sender=lambda h, m: None, _nudge_sender=lambda _: None, _conn=db_conn, _today=MONDAY)
 
     count = db_conn.execute(
         "SELECT COUNT(*) FROM habit_completions WHERE habit_id = ?", (habit.id,)
@@ -312,12 +312,52 @@ def test_run_send_habit_sender_receives_habits_and_mode(db_conn):
 
     received = []
     with patch('agents.evening.HABIT_COMPLETION_MODE', 'pessimistic'):
-        run_send(_habit_sender=lambda h, m: received.append((h, m)), _conn=db_conn, _today=MONDAY)
+        run_send(_habit_sender=lambda h, m: received.append((h, m)), _nudge_sender=lambda _: None, _conn=db_conn, _today=MONDAY)
 
     assert len(received) == 1
     habits_sent, mode_sent = received[0]
     assert mode_sent == 'pessimistic'
     assert any(h.id == habit.id for h in habits_sent)
+
+
+def test_run_send_defers_habit_checkin_when_tasks_present(db_conn, tmp_path):
+    _insert_printed(db_conn, 'Task A')
+    habit = _make_habit('Yoga', quota=3)
+    create_habit(db_conn, habit)
+    db_conn.commit()
+
+    received = []
+    state_file = tmp_path / 'checkin.json'
+    with patch('agents.evening.HABIT_COMPLETION_MODE', 'pessimistic'):
+        with patch('agents.evening._HABIT_CHECKIN_FILE', state_file):
+            run_send(
+                _sender=lambda _: None,
+                _habit_sender=lambda h, m: received.append((h, m)),
+                _nudge_sender=lambda _: None,
+                _conn=db_conn,
+                _today=MONDAY,
+            )
+
+    assert received == [], '_habit_sender must not fire when carry-over is pending'
+    assert state_file.exists(), 'state file must be written for deferred send'
+
+
+def test_run_send_nudge_computed_after_optimistic_logging(db_conn):
+    habit = _make_habit('Swim', quota=5)
+    create_habit(db_conn, habit)
+    db_conn.commit()
+
+    nudges = []
+    with patch('agents.evening.HABIT_COMPLETION_MODE', 'optimistic'):
+        run_send(
+            _habit_sender=lambda h, m: None,
+            _nudge_sender=nudges.append,
+            _conn=db_conn,
+            _today=MONDAY,
+        )
+
+    # Habit was just auto-logged; nudge should NOT fire for it on Monday (start of window)
+    assert nudges == [], 'nudge must not fire for a habit just auto-logged at window start'
 
 
 # ── _check_window_promotions ──────────────────────────────────────────────────

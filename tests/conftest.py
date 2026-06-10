@@ -1,5 +1,6 @@
 import pytest
 from pathlib import Path
+from unittest.mock import patch
 from db.init import init_db, get_connection
 
 
@@ -23,6 +24,11 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if 'hardware' in item.keywords:
                 item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def no_telegram_token(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_TOKEN", "")
 
 
 @pytest.fixture

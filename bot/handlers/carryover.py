@@ -80,6 +80,10 @@ async def handle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             f"✓ All done — {count} task{'s' if count != 1 else ''} cleared.",
             reply_markup=None,
         )
+
+        # Carry-over resolved — send the habit check-in if one was deferred.
+        from agents.evening import send_deferred_habit_checkin
+        await send_deferred_habit_checkin(context.bot, update.effective_chat.id)
         return
 
     if data.startswith('carry:'):
