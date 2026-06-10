@@ -32,7 +32,7 @@ def print_ondemand(
     mark_task_printed(conn, task.id, 'on_demand')
 
     slip = render_ondemand(task)
-    ok = print_slip(slip, print_type='on_demand', task_id=task.id, conn=conn, qr_data=title, _printer=_printer)
+    ok = print_slip(slip, print_type='on_demand', task_id=task.id, conn=conn, qr_data=None, _printer=_printer)
     logger.info(f'ondemand: {"ok" if ok else "FAILED"} task_id={task.id} title={title!r}')
     if not ok:
         from agents.notify import notify_failure

@@ -1,4 +1,4 @@
-"""Bot command handlers — /ping, /list, /sl, /note, /more, /diag, /help, /version."""
+"""Bot command handlers — /ping, /list, /sl, /more, /diag, /help, /version."""
 from datetime import date
 
 from loguru import logger
@@ -93,13 +93,12 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/list — show your backlog\n"
         "/more — print one more top-priority backlog task\n"
         "/sl — show shopping list \\(or /shoppinglist\\)\n"
-        "/note [text] — print a note slip immediately\n"
         "/task [command] — escalate, defer, cancel, or rename a task\n"
         "/habit [command] — manage habits\n"
         "/recurring [command] — manage recurring tasks\n"
         "/stack [command] — manage habit stacks\n"
         "/diag — printer diagnostics\n"
-        "/diag test — diagnostics \+ print a test slip\n"
+        "/diag test — diagnostics + print a test slip\n"
         "/ping — check the bot is alive\n"
         "/version — show the bot version\n"
         "/help — show this message\n\n"
@@ -107,6 +106,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Send any message to add a task to your backlog.\n"
         "`buy: oat milk` — add to shopping list\n"
         "`i: model kit session` — impulse\\-print an IF TIME slip now\n"
+        "`note: [text or URL]` — print a note slip immediately\n"
         "`breakdown: clean apartment` — decompose into subtasks\n"
         "`ramble: [brain dump]` — extract tasks from a brain dump\n\n"
         "*Constraints* \\(append to any task\\)\n"
@@ -189,50 +189,6 @@ async def more_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         conn.close()
 
 
-@authorized
-async def note_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    raw = update.message.text or ''
-    parts = raw.split(None, 1)
-    text = parts[1] if len(parts) > 1 else ''
-    if not text:
-        await update.message.reply_text(
-            "Usage: `/note your note text here`\n"
-            "URLs are printed as QR codes: `/note https://example.com`",
-            parse_mode="Markdown",
-        )
-        return
-
-    from agents.formatter import render_note
-    from agents.printer import check_reachable, print_slip
-    from agents.url_utils import extract_url, hostname as url_hostname
-
-    cleaned, url, had_multiple = extract_url(text)
-    if had_multiple:
-        await update.message.reply_text(
-            "Multiple URLs detected — only the first will be used as QR."
-        )
-
-    # Determine what text to render on the slip
-    if not cleaned and url:
-        # URL-only note: use hostname as the body label
-        body = url_hostname(url)
-    else:
-        body = cleaned or text  # fall back to original if extraction left nothing
-
-    if not check_reachable():
-        logger.error('note: printer not reachable')
-        await update.message.reply_text("Printer not reachable — note not printed.")
-        return
-
-    slip = render_note(body)
-    ok = print_slip(slip, print_type='note', qr_data=url)
-    if ok:
-        label = url_hostname(url) if (not cleaned and url) else body
-        url_note = f" + QR ({url_hostname(url)})" if url else ""
-        logger.info(f'/note printed: {body!r}{url_note}')
-        await update.message.reply_text(f"Printed: *{label}*{url_note}", parse_mode="Markdown")
-    else:
-        await update.message.reply_text("Print failed.")
 
 
 @authorized

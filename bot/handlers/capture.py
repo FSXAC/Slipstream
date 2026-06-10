@@ -17,6 +17,7 @@ SHOPPING_PREFIX = "buy:"
 IMPULSE_PREFIX = "i:"
 BREAKDOWN_PREFIX = "breakdown:"
 RAMBLE_PREFIX = "ramble:"
+NOTE_PREFIX = "note:"
 
 
 @authorized
@@ -29,6 +30,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await _print_ondemand(update, text[len(IMPULSE_PREFIX):].strip())
     elif text.lower().startswith(RAMBLE_PREFIX):
         await _add_ramble(update, text[len(RAMBLE_PREFIX):].strip())
+    elif text.lower().startswith(NOTE_PREFIX):
+        await _print_note(update, text[len(NOTE_PREFIX):].strip())
     else:
         await _add_task(update, context, text)
 
@@ -321,6 +324,45 @@ async def _print_ondemand(update: Update, text: str) -> None:
         )
     else:
         await update.message.reply_text("Print failed — task saved but slip did not come out.")
+
+
+async def _print_note(update: Update, text: str) -> None:
+    if not text:
+        await update.message.reply_text(
+            "Usage: `note: your text here` — URLs become QR codes",
+            parse_mode="Markdown",
+        )
+        return
+
+    from agents.formatter import render_note
+    from agents.printer import check_reachable, print_slip
+    from agents.url_utils import extract_url, hostname as url_hostname
+
+    cleaned, url, had_multiple = extract_url(text)
+    if had_multiple:
+        await update.message.reply_text(
+            "Multiple URLs detected — only the first will be used as QR."
+        )
+
+    if not cleaned and url:
+        body = url_hostname(url)
+    else:
+        body = cleaned or text
+
+    if not check_reachable():
+        logger.error('note: printer not reachable')
+        await update.message.reply_text("Printer not reachable — note not printed.")
+        return
+
+    slip = render_note(body)
+    ok = print_slip(slip, print_type='note', qr_data=url)
+    if ok:
+        label = url_hostname(url) if (not cleaned and url) else body
+        url_note = f" + QR ({url_hostname(url)})" if url else ""
+        logger.info(f'note: printed {body!r}{url_note}')
+        await update.message.reply_text(f"Printed: *{label}*{url_note}", parse_mode="Markdown")
+    else:
+        await update.message.reply_text("Print failed.")
 
 
 async def _add_shopping(update: Update, text: str) -> None:

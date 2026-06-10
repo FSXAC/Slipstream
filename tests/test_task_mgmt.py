@@ -14,7 +14,7 @@ from db.queries import create_task, get_task
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-TODAY = date(2026, 6, 8)
+TODAY = date.today()
 
 
 def _make_update(text: str, user_id: int = 42):

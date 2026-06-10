@@ -47,7 +47,6 @@ def main() -> None:
     app.add_handler(CommandHandler("diag", commands.diag_cmd))
     app.add_handler(CommandHandler("sl", commands.shopping_list))
     app.add_handler(CommandHandler("shoppinglist", commands.shopping_list))
-    app.add_handler(CommandHandler("note", commands.note_cmd))
     app.add_handler(CommandHandler("habit", habits.habit_cmd))
     app.add_handler(CommandHandler("recurring", recurring.recurring_cmd))
     app.add_handler(CommandHandler("stack", stacks.stack_cmd))
