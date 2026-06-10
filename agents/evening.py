@@ -10,6 +10,7 @@ with the running bot daemon.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -42,6 +43,18 @@ from db.queries import (
     update_task_priority,
     update_task_status,
 )
+
+
+_HABIT_CHECKIN_FILE = Path('/tmp/slipstream_habit_checkin.json')
+
+
+def _save_habit_checkin_state(habits: list, mode: str) -> None:
+    data = {'habit_ids': [h.id for h in habits], 'mode': mode}
+    _HABIT_CHECKIN_FILE.write_text(json.dumps(data))
+
+
+def _clear_habit_checkin_state() -> None:
+    _HABIT_CHECKIN_FILE.unlink(missing_ok=True)
 
 
 def _build_keyboard(tasks: list[Task]) -> InlineKeyboardMarkup:
@@ -192,9 +205,8 @@ def _build_habit_keyboard(habits: list[Habit], mode: str) -> InlineKeyboardMarku
     return InlineKeyboardMarkup(rows)
 
 
-async def _send_habit_checkin_async(
-    habits: list[Habit], token: str, chat_id: int, mode: str
-) -> None:
+async def _do_habit_checkin_message(bot, chat_id: int, habits: list[Habit], mode: str) -> None:
+    """Send the habit check-in message via an already-open bot instance."""
     keyboard = _build_habit_keyboard(habits, mode)
     n = len(habits)
     if mode == 'optimistic':
@@ -207,13 +219,54 @@ async def _send_habit_checkin_async(
             f"*Habit check-in* — {n} habit{'s' if n != 1 else ''} to log\n\n"
             "Tap *Done* for each habit you completed today."
         )
+    await bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        reply_markup=keyboard,
+        parse_mode='Markdown',
+    )
+
+
+async def _send_habit_checkin_async(
+    habits: list[Habit], token: str, chat_id: int, mode: str
+) -> None:
     async with Bot(token) as bot:
-        await bot.send_message(
-            chat_id=chat_id,
-            text=text,
-            reply_markup=keyboard,
-            parse_mode='Markdown',
-        )
+        await _do_habit_checkin_message(bot, chat_id, habits, mode)
+
+
+async def send_deferred_habit_checkin(bot, chat_id: int) -> bool:
+    """Send the deferred habit check-in if a state file was written by run_send.
+
+    Called by the carryover done_all handler once carry-over is resolved, and
+    by run_timeout as a fallback. Returns True if a check-in was sent.
+    """
+    if not _HABIT_CHECKIN_FILE.exists():
+        return False
+    try:
+        data = json.loads(_HABIT_CHECKIN_FILE.read_text())
+    except Exception:
+        _clear_habit_checkin_state()
+        return False
+
+    _clear_habit_checkin_state()
+
+    habit_ids = set(data.get('habit_ids', []))
+    mode = data.get('mode', HABIT_COMPLETION_MODE)
+
+    if not habit_ids:
+        return False
+
+    conn = get_connection(DB_PATH)
+    try:
+        habits = [h for h in list_active_habits(conn) if h.id in habit_ids]
+    finally:
+        conn.close()
+
+    if not habits:
+        return False
+
+    await _do_habit_checkin_message(bot, chat_id, habits, mode)
+    return True
 
 
 def run_send(
@@ -243,7 +296,6 @@ def run_send(
         tasks = get_printed_today(conn)
         stale = get_stale_tasks(conn, STALE_TASK_DAYS)
         checkin_habits = _get_checkin_habits(conn, _today)
-        nudge_msg = _build_pace_nudge(conn, _today)
 
         if checkin_habits and HABIT_COMPLETION_MODE == 'optimistic':
             for habit in checkin_habits:
@@ -252,6 +304,9 @@ def run_send(
                     log_completion(conn, habit.id, window_start=ws)
             if own_conn:
                 conn.commit()
+
+        # Compute nudge AFTER optimistic logging so it reflects the just-logged completions
+        nudge_msg = _build_pace_nudge(conn, _today)
     finally:
         if own_conn:
             conn.close()
@@ -262,7 +317,16 @@ def run_send(
         names = ', '.join(f'*{n}*' for n in promoted)
         promotion_msg = f"Habit{'s' if len(promoted) != 1 else ''} promoted to maintaining: {names}"
 
-    if not tasks and not stale and not checkin_habits and not nudge_msg and not promotion_msg:
+    # When tasks are present, defer the habit check-in keyboard to after carry-over
+    # so the user resolves carry-over first.  With no tasks to carry over, send now.
+    if checkin_habits and tasks:
+        _save_habit_checkin_state(checkin_habits, HABIT_COMPLETION_MODE)
+        send_checkin_now = False
+        logger.info(f'evening: deferring habit check-in for {len(checkin_habits)} habit(s) to after carry-over')
+    else:
+        send_checkin_now = bool(checkin_habits)
+
+    if not tasks and not stale and not send_checkin_now and not nudge_msg and not promotion_msg:
         logger.info('evening: nothing to report — skipping')
         return
 
@@ -270,7 +334,7 @@ def run_send(
     needs_real_send = (
         (_sender is None and bool(tasks))
         or (_stale_sender is None and bool(stale))
-        or (_habit_sender is None and bool(checkin_habits))
+        or (_habit_sender is None and send_checkin_now)
         or (_nudge_sender is None and bool(nudge_msg))
         or (_nudge_sender is None and bool(promotion_msg))
     )
@@ -301,7 +365,7 @@ def run_send(
             asyncio.run(_send_stale_async(stale, token, chat_id))
             logger.info('evening: stale review messages sent')
 
-    if checkin_habits:
+    if send_checkin_now:
         logger.info(f'evening: sending habit check-in for {len(checkin_habits)} habit(s) ({HABIT_COMPLETION_MODE})')
         if _habit_sender is not None:
             _habit_sender(checkin_habits, HABIT_COMPLETION_MODE)
@@ -362,6 +426,28 @@ def run_timeout() -> None:
         sys.exit(1)
     finally:
         conn.close()
+
+    # Fallback: if the user never tapped "All done" the carryover handler never
+    # fired, so send the deferred habit check-in now.
+    if _HABIT_CHECKIN_FILE.exists():
+        logger.info('evening timeout: sending deferred habit check-in (fallback)')
+        token = os.getenv("TELEGRAM_TOKEN", "").strip()
+        if not token:
+            logger.error("evening timeout: TELEGRAM_TOKEN not set — cannot send deferred habit check-in")
+            return
+        from bot.security import ALLOWED_IDS
+        if not ALLOWED_IDS:
+            logger.error("evening timeout: no recipient configured")
+            return
+        chat_id_t = next(iter(ALLOWED_IDS))
+
+        async def _deferred():
+            async with Bot(token) as bot:
+                sent = await send_deferred_habit_checkin(bot, chat_id_t)
+                if sent:
+                    logger.info('evening timeout: deferred habit check-in sent')
+
+        asyncio.run(_deferred())
 
 
 if __name__ == '__main__':

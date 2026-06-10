@@ -26,7 +26,6 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(skip)
 
 
-
 @pytest.fixture(autouse=True)
 def _no_real_telegram(monkeypatch):
     """Prevent any test from accidentally sending real Telegram messages.
@@ -44,6 +43,7 @@ def _no_real_telegram(monkeypatch):
 
     monkeypatch.setattr("telegram.Bot", _mock_bot_factory)
     monkeypatch.setattr("agents.evening.Bot", _mock_bot_factory)
+
 
 @pytest.fixture
 def db_conn(tmp_path):
