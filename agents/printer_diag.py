@@ -21,12 +21,19 @@ class DiagResult:
     target: str             # 'USB 0x0fe6/0x811e' or '192.168.x.x:9100'
     reachable: bool
     connect_error: Optional[str]
-    paper_status: Optional[str]  # 'ok' | 'near_end' | 'out' | None
+    paper_status: Optional[str]      # 'ok' | 'near_end' | 'out' | None
+    test_printed: Optional[bool]     # True/False if test was requested, else None
+    test_error: Optional[str]        # error string if test slip failed
     recent_prints: list = field(default_factory=list)
 
 
-def run_diag(conn=None, limit: int = 5) -> DiagResult:
-    """Run all diagnostic checks. conn is an optional open DB connection."""
+def run_diag(conn=None, limit: int = 5, print_test: bool = False) -> DiagResult:
+    """Run all diagnostic checks.
+
+    Opens the printer connection once — probe and optional test slip share it,
+    avoiding the USB double-open failure that occurs when closing and reopening
+    in quick succession.
+    """
     from config.settings import (
         PRINTER_CONNECTION, PRINTER_IP, PRINTER_PORT,
         USB_PROD_ID, USB_VENDOR_ID,
@@ -39,7 +46,22 @@ def run_diag(conn=None, limit: int = 5) -> DiagResult:
         mode = 'network'
         target = f'{PRINTER_IP}:{PRINTER_PORT}' if PRINTER_IP else '(no IP configured)'
 
-    reachable, connect_error, paper_status = _probe_printer(mode)
+    p, connect_error = _open_printer(mode)
+    reachable = p is not None
+
+    paper_status: Optional[str] = None
+    test_printed: Optional[bool] = None
+    test_error: Optional[str] = None
+
+    if reachable:
+        paper_status = _query_paper(p)
+        if print_test:
+            test_printed, test_error = _do_test_print(p)
+        _close(p)
+    elif print_test:
+        test_printed = False
+        test_error = connect_error
+
     recent = _recent_prints(conn, limit)
 
     return DiagResult(
@@ -48,26 +70,23 @@ def run_diag(conn=None, limit: int = 5) -> DiagResult:
         reachable=reachable,
         connect_error=connect_error,
         paper_status=paper_status,
+        test_printed=test_printed,
+        test_error=test_error,
         recent_prints=recent,
     )
 
 
-def _probe_printer(mode: str):
-    """Open a connection, query paper status, close. Returns (reachable, error, paper_status)."""
+def _open_printer(mode: str):
+    """Open a printer connection. Returns (printer, None) or (None, error_str)."""
     from config.settings import PRINTER_IP, PRINTER_PORT, USB_PROD_ID, USB_VENDOR_ID
     try:
         if mode == 'usb':
             from escpos.printer import Usb
-            p = Usb(USB_VENDOR_ID, USB_PROD_ID)
-        else:
-            from escpos.printer import Network
-            p = Network(PRINTER_IP, PRINTER_PORT)
+            return Usb(USB_VENDOR_ID, USB_PROD_ID), None
+        from escpos.printer import Network
+        return Network(PRINTER_IP, PRINTER_PORT), None
     except Exception as exc:
-        return False, _shorten(str(exc)), None
-
-    paper_status = _query_paper(p)
-    _close(p)
-    return True, None, paper_status
+        return None, _shorten(str(exc))
 
 
 def _query_paper(p) -> Optional[str]:
@@ -81,6 +100,22 @@ def _query_paper(p) -> Optional[str]:
         return 'ok'
     except Exception:
         return None
+
+
+def _do_test_print(p) -> tuple:
+    """Print a minimal test slip on an already-open connection. Returns (ok, error_or_None)."""
+    from datetime import date
+    from config.settings import SLIP_WIDTH
+    today = date.today().strftime('%Y-%m-%d')
+    dashes = SLIP_WIDTH - len('-- TEST ') - len(f' {today}')
+    header = f'-- TEST {"-" * max(0, dashes)} {today}'
+    text = header + '\nPrinter diagnostic test\nOK'
+    try:
+        p.text(text + '\n')
+        p.cut()
+        return True, None
+    except Exception as exc:
+        return False, _shorten(str(exc))
 
 
 def _close(p) -> None:
@@ -122,30 +157,7 @@ def _recent_prints(conn, limit: int) -> list:
             conn.close()
 
 
-def print_test_slip() -> bool:
-    """Print a minimal test slip. Returns True on success."""
-    from datetime import date
-    from config.settings import SLIP_WIDTH
-    from agents.printer import _connect
-    today = date.today().strftime('%Y-%m-%d')
-    dashes = SLIP_WIDTH - len('-- TEST ') - len(f' {today}')
-    header = f'-- TEST {"-" * max(0, dashes)} {today}'
-    text = header + '\nPrinter diagnostic test\nOK'
-    try:
-        p = _connect()
-    except Exception:
-        return False
-    try:
-        p.text(text + '\n')
-        p.cut()
-        return True
-    except Exception:
-        return False
-    finally:
-        _close(p)
-
-
-def format_report(result: DiagResult, test_printed: Optional[bool] = None) -> str:
+def format_report(result: DiagResult) -> str:
     """Format a DiagResult as a Telegram Markdown string."""
     lines = ['*Printer diagnostics*', '']
 
@@ -182,10 +194,12 @@ def format_report(result: DiagResult, test_printed: Optional[bool] = None) -> st
     else:
         lines.append('*Last print jobs*: none on record')
 
-    if test_printed is True:
+    if result.test_printed is True:
         lines += ['', '*Test slip*: ✓ printed']
-    elif test_printed is False:
+    elif result.test_printed is False:
         lines += ['', '*Test slip*: ✗ failed']
+        if result.test_error:
+            lines.append(f'`{result.test_error}`')
 
     return '\n'.join(lines)
 
@@ -197,12 +211,5 @@ if __name__ == '__main__':
     setup('printer_diag')
 
     do_test = 'test' in sys.argv[1:]
-    result = run_diag()
+    result = run_diag(print_test=do_test)
     print(format_report(result))
-
-    if do_test:
-        if result.reachable:
-            ok = print_test_slip()
-            print(f'\nTest slip: {"printed" if ok else "failed"}')
-        else:
-            print('\nTest slip: skipped (printer not connected)')

@@ -244,19 +244,15 @@ async def version(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 @authorized
 async def diag_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Run printer diagnostics. Add 'test' to also print a test slip."""
-    from agents.printer_diag import format_report, print_test_slip, run_diag
+    from agents.printer_diag import format_report, run_diag
 
     do_test = bool(context.args and context.args[0].lower() == 'test')
     logger.info(f'/diag user_id={update.effective_user.id} test={do_test}')
 
     conn = get_connection()
     try:
-        result = run_diag(conn)
+        result = run_diag(conn, print_test=do_test)
     finally:
         conn.close()
 
-    test_printed = None
-    if do_test:
-        test_printed = print_test_slip() if result.reachable else False
-
-    await update.message.reply_text(format_report(result, test_printed), parse_mode='Markdown')
+    await update.message.reply_text(format_report(result), parse_mode='Markdown')
