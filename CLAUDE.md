@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Working in This Repo
 
-**After completing any work:** update `slipstream-project-plan.md` to mark completed checklist items (`[ ]` → `[x]`) and update the Phase status notes. This keeps the plan accurate as the source of truth for what's done.
+**After completing any work:** update `slipstream-project-plan.md` to mark completed checklist items (`[ ]` → `[x]`) and update the Phase status notes. This keeps the plan accurate as the source of truth for what's done. Always bump `BOT_VERSION` in `config/settings.py` if bot behaviour changed. After testing, commit without signing (`git -c commit.gpgsign=false`) and **immediately merge back into main before the session ends** — never leave a worktree branch alive across sessions, as it will fall behind and cause version drift.
 
 ---
 
