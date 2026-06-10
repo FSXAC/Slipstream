@@ -3,9 +3,10 @@ from loguru import logger
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from agents.scorer import score_priority
 from bot.security import authorized
 from db.init import get_connection
-from db.queries import get_task, update_task_status
+from db.queries import get_task, update_task_priority, update_task_status
 
 
 @authorized
@@ -29,7 +30,8 @@ async def handle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 await query.edit_message_text("Task no longer exists.")
                 return
             update_task_status(conn, task_id, "backlog")
-        logger.info(f"dedup.addnew: {task_id!r} promoted to backlog")
+            update_task_priority(conn, task_id, score_priority(task))
+        logger.info(f"dedup.addnew: {task_id!r} promoted to backlog and scored")
         await query.edit_message_text(
             f"Added: *{task.title}*",
             parse_mode="Markdown",
