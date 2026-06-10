@@ -49,6 +49,14 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
             "Multiple URLs detected — only the first will be attached to this task.",
         )
 
+    if not raw_title and task_url:
+        await update.message.reply_text(
+            "That looks like a bare link — what's it for? "
+            "Add a description before the URL, e.g. *Read article: https://...*",
+            parse_mode="Markdown",
+        )
+        return
+
     if breakdown_requested:
         if raw_title.lower().startswith(SHOPPING_PREFIX):
             await _add_shopping(update, raw_title[len(SHOPPING_PREFIX):].strip())
