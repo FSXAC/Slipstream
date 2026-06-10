@@ -1,4 +1,4 @@
-"""Bot command handlers — /ping, /list, /sl, /note, /more, /help, /version."""
+"""Bot command handlers — /ping, /list, /sl, /note, /more, /diag, /help, /version."""
 from datetime import date
 
 from loguru import logger
@@ -98,6 +98,8 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/habit [command] — manage habits\n"
         "/recurring [command] — manage recurring tasks\n"
         "/stack [command] — manage habit stacks\n"
+        "/diag — printer diagnostics\n"
+        "/diag test — diagnostics \+ print a test slip\n"
         "/ping — check the bot is alive\n"
         "/version — show the bot version\n"
         "/help — show this message\n\n"
@@ -237,3 +239,24 @@ async def note_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def version(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     logger.info(f'/version user_id={update.effective_user.id}')
     await update.message.reply_text(f"Slipstream bot version {BOT_VERSION}")
+
+
+@authorized
+async def diag_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Run printer diagnostics. Add 'test' to also print a test slip."""
+    from agents.printer_diag import format_report, print_test_slip, run_diag
+
+    do_test = bool(context.args and context.args[0].lower() == 'test')
+    logger.info(f'/diag user_id={update.effective_user.id} test={do_test}')
+
+    conn = get_connection()
+    try:
+        result = run_diag(conn)
+    finally:
+        conn.close()
+
+    test_printed = None
+    if do_test:
+        test_printed = print_test_slip() if result.reachable else False
+
+    await update.message.reply_text(format_report(result, test_printed), parse_mode='Markdown')
