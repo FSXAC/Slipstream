@@ -68,13 +68,21 @@
             </a>
           </th>
         {% endfor %}
-        <th style="width:90px;">actions</th>
+        <th class="actions-col">actions</th>
       </tr>
     </thead>
     <tbody>
       {% for row in rows %}
-      <tr>
+      <tr class="row-link" data-href="{{ url_for('edit_row', table=table, row_id=row['id']) }}">
         {% for col in columns %}
+        {% if col.name == 'id' %}
+        <td class="id-cell no-row-click"
+            title="{{ row[col.name]|string }}"
+            data-id="{{ row[col.name]|string }}"
+            onclick="copyIdCell(event, this)">
+          <span class="id-short">{{ row[col.name]|string|truncate(9, True, '…') }}</span><span class="copy-hint">⊕</span>
+        </td>
+        {% else %}
         <td title="{{ row[col.name] if row[col.name] is not none else 'NULL' }}">
           {% if row[col.name] is none %}
             <span class="null">NULL</span>
@@ -93,12 +101,11 @@
             {{ row[col.name]|string|truncate(80, True, '…') }}
           {% endif %}
         </td>
+        {% endif %}
         {% endfor %}
-        <td style="white-space:nowrap;">
-          <a href="{{ url_for('edit_row', table=table, row_id=row['id']) }}" class="btn btn-secondary btn-sm">edit</a>
-          <form method="post" action="{{ url_for('delete_row', table=table, row_id=row['id']) }}" style="display:inline;">
-            <button class="btn btn-danger btn-sm"
-                    onclick="return confirm('Delete this row?')">del</button>
+        <td class="actions-col no-row-click" style="white-space:nowrap;">
+          <form method="post" action="{{ url_for('delete_row', table=table, row_id=row['id']) }}" class="del-form" style="display:inline;">
+            <button class="btn btn-danger btn-sm">del</button>
           </form>
         </td>
       </tr>
@@ -109,4 +116,47 @@
 {% else %}
 <p style="color:#4b5563;">No rows{% if status_filter and status_filter != 'all' %} with filter <strong>{{ status_filter }}</strong>{% endif %} in <strong>{{ table }}</strong>.</p>
 {% endif %}
+
+<script>
+// Row click → edit (skip cells with no-row-click class)
+document.querySelectorAll('tr.row-link').forEach(function(tr) {
+  tr.addEventListener('click', function(e) {
+    if (!e.target.closest('.no-row-click')) {
+      window.location = tr.dataset.href;
+    }
+  });
+});
+
+// Click ID cell → copy full ID to clipboard
+function copyIdCell(e, el) {
+  e.stopPropagation();
+  var fullId = el.dataset.id;
+  navigator.clipboard.writeText(fullId).then(function() {
+    var span = el.querySelector('.id-short');
+    var orig = span.textContent;
+    span.textContent = 'copied!';
+    setTimeout(function() { span.textContent = orig; }, 1200);
+  });
+}
+
+// Delete row via fetch — no page reload
+document.querySelectorAll('.del-form').forEach(function(form) {
+  form.addEventListener('submit', function(e) {
+    e.preventDefault();
+    if (!confirm('Delete this row?')) return;
+    var tr = form.closest('tr');
+    fetch(form.action, { method: 'POST' })
+      .then(function(r) {
+        if (r.ok || r.redirected) {
+          tr.style.transition = 'opacity 0.15s';
+          tr.style.opacity = '0';
+          setTimeout(function() { tr.remove(); }, 150);
+        } else {
+          form.submit();
+        }
+      })
+      .catch(function() { form.submit(); });
+  });
+});
+</script>
 {% endblock %}
