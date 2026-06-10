@@ -13,8 +13,8 @@ from loguru import logger
 # ── Tunable parameters ────────────────────────────────────────────────────────
 
 # Output square side in pixels.
-# 576 = full 80mm printable width at 203dpi. Drop to e.g. 384 for a smaller print.
-OUTPUT_PX: int = 576
+# 384 = ~48mm at 203dpi, half the data of 576. Raise to 576 for full-width.
+OUTPUT_PX: int = 384
 
 # Contrast multiplier. 1.0 = unchanged, 2.0 = punchy, 3.0 = harsh.
 CONTRAST: float = 1.8

@@ -168,14 +168,20 @@ def print_batch(
 # ── Image API ─────────────────────────────────────────────────────────────────
 
 def print_image(img: 'Image.Image') -> bool:
-    """Print a PIL Image centered on the receipt, then cut. No DB logging."""
+    """Print a PIL Image on the receipt, then cut. No DB logging.
+
+    Uses ESC * (bitImageColumn) — the most universally supported image command
+    on Rongta/receipt printers. Sends ESC @ first to clear any leftover printer
+    state from a previous interrupted job.
+    """
     try:
         p = _connect()
     except Exception as exc:
         logger.error(f'printer connect failed: {exc}')
         return False
     try:
-        p.image(img, center=True)
+        p._raw(b'\x1b\x40')  # ESC @ — printer init, clears buffer/state
+        p.image(img, impl='bitImageColumn', center=False)
         p.cut()
         logger.info('print_image: ok')
         return True
