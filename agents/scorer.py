@@ -17,7 +17,8 @@ def score_priority(task: Task, today: Optional[date] = None) -> float:
 
     Factors (additive):
       - "urgent:" title prefix   +10.0
-      - due date proximity       +5.0 (≤1d) / +3.0 (≤3d) / +1.5 (≤7d) / +0.5 (≤14d)
+      - due date proximity       +7.0 (today/overdue) / +5.0 (tomorrow) /
+                                 +3.0 (≤3d) / +1.5 (≤7d) / +0.5 (≤14d)
       - carry-over count         +1.0 per carry-over
     """
     _today = today or date.today()
@@ -29,7 +30,9 @@ def score_priority(task: Task, today: Optional[date] = None) -> float:
     if task.due_date is not None:
         due = task.due_date.date() if isinstance(task.due_date, datetime) else task.due_date
         days_left = (due - _today).days
-        if days_left <= 1:
+        if days_left <= 0:    # due today or overdue — force-print territory
+            score += 7.0
+        elif days_left == 1:
             score += 5.0
         elif days_left <= 3:
             score += 3.0

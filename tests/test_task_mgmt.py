@@ -255,13 +255,16 @@ def test_task_due_sets_date(db_conn):
 
 
 def test_task_due_rescores_priority(db_conn):
+    from datetime import date, timedelta
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+
     t = _task("Submit form", priority_score=0.0)
     create_task(db_conn, t)
     db_conn.commit()
 
     update, message = _make_update("/task due submit form tomorrow")
     context = MagicMock()
-    parsed = {"action": "due", "task_name": "submit form", "value": "2026-06-09"}
+    parsed = {"action": "due", "task_name": "submit form", "value": tomorrow}
 
     with patch("bot.security.ALLOWED_IDS", {42}), \
          patch("bot.handlers.task_mgmt.get_connection", return_value=_NoClose(db_conn)), \

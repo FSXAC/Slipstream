@@ -6,7 +6,7 @@ EVENING_HOUR = 21
 CARRYOVER_TIMEOUT_HOUR = 22
 
 # Morning batch — energy budget replaces fixed slip count
-DAILY_ENERGY_BUDGET = 14       # total energy points available per morning
+DAILY_ENERGY_BUDGET = 20       # total energy points available per morning
 MAX_SLIPS = 8                  # hard cap on slip count even if budget allows more
 CALENDAR_BUDGET_REDUCTION = 4  # max pts subtracted on a busy calendar day
 DEFAULT_ENERGY_SCORE = 3       # assumed score for tasks with NULL energy_score

@@ -38,10 +38,28 @@ def test_no_prefix_no_bonus():
 
 # ── due date proximity ────────────────────────────────────────────────────────
 
+def test_due_today_score():
+    t = _task(due_date=datetime.combine(TODAY, datetime.min.time()))
+    score = score_priority(t, today=TODAY)
+    assert score == pytest.approx(7.0)
+
+
+def test_due_today_higher_than_tomorrow():
+    due_today = _task(due_date=datetime.combine(TODAY, datetime.min.time()))
+    due_tmrw = _task(due_date=datetime.combine(TODAY + timedelta(days=1), datetime.min.time()))
+    assert score_priority(due_today, today=TODAY) > score_priority(due_tmrw, today=TODAY)
+
+
+def test_overdue_score():
+    t = _task(due_date=datetime.combine(TODAY - timedelta(days=2), datetime.min.time()))
+    score = score_priority(t, today=TODAY)
+    assert score == pytest.approx(7.0)
+
+
 def test_due_tomorrow_high_score():
     t = _task(due_date=datetime.combine(TODAY + timedelta(days=1), datetime.min.time()))
     score = score_priority(t, today=TODAY)
-    assert score >= 5.0
+    assert score == pytest.approx(5.0)
 
 
 def test_due_in_three_days():
@@ -66,13 +84,6 @@ def test_no_due_date_no_date_bonus():
     t = _task(due_date=None)
     score = score_priority(t, today=TODAY)
     assert score == 0.0
-
-
-def test_overdue_uses_due_tomorrow_bucket():
-    # due date in the past → days_left <= 1
-    t = _task(due_date=datetime.combine(TODAY - timedelta(days=2), datetime.min.time()))
-    score = score_priority(t, today=TODAY)
-    assert score >= 5.0
 
 
 # ── carryover count ───────────────────────────────────────────────────────────

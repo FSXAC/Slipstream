@@ -334,3 +334,82 @@ def test_build_chains_mixed_stack_is_chain(db_conn):
     chain_slips, covered, maintaining_stacks = _build_chains(db_conn, MONDAY)
     assert maintaining_stacks == []
     assert len(chain_slips) == 1
+
+
+# ── anchor picks highest-priority low-energy task ─────────────────────────────
+
+def test_select_batch_anchor_picks_highest_priority():
+    """Anchor should be the highest-priority E≤2 task, not an arbitrary min-energy one."""
+    low_prio = Task(title='low', energy_score=1, status='backlog', priority_score=0.0)
+    high_prio = Task(title='high', energy_score=2, status='backlog', priority_score=9.0)
+    filler = Task(title='filler', energy_score=4, status='backlog', priority_score=1.0)
+    batch = select_batch([low_prio, high_prio, filler])
+    assert batch[0].title == 'high'
+
+
+def test_select_batch_anchor_still_low_energy():
+    """Anchor is always E≤2 regardless of priority fix."""
+    tasks = [
+        Task(title='heavy', energy_score=5, status='backlog', priority_score=10.0),
+        Task(title='easy', energy_score=1, status='backlog', priority_score=1.0),
+    ]
+    batch = select_batch(tasks)
+    assert _eff_energy(batch[0]) <= 2
+
+
+# ── due-today force-insert ────────────────────────────────────────────────────
+
+def test_run_with_conn_due_today_force_inserted(db_conn):
+    """Due-today task with low priority is printed even when budget is tight."""
+    from datetime import datetime
+    today = MONDAY
+
+    # Due-today task: low priority — would be last pick in normal selection
+    due_t = Task(
+        title='Due today',
+        energy_score=3,
+        status='backlog',
+        priority_score=0.0,
+        due_date=datetime.combine(today, datetime.min.time()),
+    )
+    # High-priority fillers that exhaust the budget (7 × E=3 = 21 > 20)
+    fillers = [
+        Task(title=f'filler {i}', energy_score=3, status='backlog', priority_score=10.0)
+        for i in range(7)
+    ]
+    create_task(db_conn, due_t)
+    for t in fillers:
+        create_task(db_conn, t)
+    db_conn.commit()
+
+    p = DummyPrinter()
+    ok = _run_with_conn(db_conn, _printer=p, today=today)
+    assert ok is True
+
+    printed = list_tasks_by_status(db_conn, 'printed')
+    assert any(t.title == 'Due today' for t in printed)
+
+
+def test_run_with_conn_due_today_not_in_overflow(db_conn):
+    """Force-inserted due-today tasks must not appear in the overflow notification."""
+    from datetime import datetime
+    from unittest.mock import patch
+
+    today = MONDAY
+    due_t = Task(
+        title='Must do today',
+        energy_score=2,
+        status='backlog',
+        priority_score=7.0,
+        due_date=datetime.combine(today, datetime.min.time()),
+    )
+    create_task(db_conn, due_t)
+    db_conn.commit()
+
+    overflow_seen = []
+    with patch('agents.morning._notify_overflow', side_effect=overflow_seen.append):
+        _run_with_conn(db_conn, _printer=DummyPrinter(), today=today)
+
+    # Either no overflow notification, or due-today task not in it
+    for call_tasks in overflow_seen:
+        assert not any(t.title == 'Must do today' for t in call_tasks)

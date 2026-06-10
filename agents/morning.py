@@ -4,11 +4,13 @@ Assembly order:
   1. Habit chains (active stacks whose habits are all printable today)
   2. Standalone habits not covered by a chain
   3. High-priority recurring items inside their advance window
-  4. One-off backlog tasks (greedy by priority, under remaining budget)
+  4. Due-today / overdue tasks — force-inserted, budget exception allowed
+  5. One-off backlog tasks (greedy by priority, under remaining budget)
 
 Energy budget: DAILY_ENERGY_BUDGET pts; hard cap: MAX_SLIPS slips.
 Task selection rules:
-  - At least one task with energy_score ≤ 2 (anchor)
+  - Due-today/overdue tasks are always printed (budget override)
+  - Anchor: highest-priority E≤2 task (ensures quick-win goes to most urgent)
   - At most two tasks with energy_score = 5
   - NULL energy treated as DEFAULT_ENERGY_SCORE (3)
 
@@ -103,7 +105,9 @@ def select_batch(
         anchor = None
         candidates = list(tasks)
     else:
-        anchor = min(low, key=_eff_energy)
+        # Highest-priority E≤2 task is the anchor — ensures the quick-win slot
+        # goes to the most urgent easy task, not an arbitrary min-energy one.
+        anchor = max(low, key=lambda t: (t.priority_score or 0))
         candidates = [t for t in tasks if t is not anchor]
 
     batch: list[Task] = []
@@ -323,21 +327,32 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     pre_energy = sum(e for _, _, e in pre_allocated)
     pre_count = len(pre_allocated)
 
-    # 4. Tasks — remaining budget
-    remaining_budget = max(0, DAILY_ENERGY_BUDGET - pre_energy)
-    remaining_slots = max(0, MAX_SLIPS - pre_count)
-
     backlog = list_tasks_by_status(conn, 'backlog')
     if not backlog and not pre_allocated:
         logger.info('morning: nothing to print')
         return True
 
     backlog = _defer_business_hours(backlog, _today)
-    task_batch = select_batch(backlog, budget=remaining_budget, max_slips=remaining_slots)
 
+    # 4. Due-today / overdue tasks — always printed, budget exception allowed.
+    #    These are force-inserted at habit priority, before normal task selection.
+    due_today = [t for t in backlog if t.due_date and t.due_date.date() <= _today]
+    due_today_ids = {t.id for t in due_today}
+    urgent_slips = [(_render_task_slip(t, conn, _today), t.id, _eff_energy(t)) for t in due_today]
+    if due_today:
+        logger.info(
+            f'morning: {len(due_today)} due-today/overdue task(s) force-inserted — '
+            + ', '.join(f'{t.title!r}' for t in due_today)
+        )
+
+    # 5. Normal tasks — remaining budget, excluding already force-inserted tasks
+    remaining_budget = max(0, DAILY_ENERGY_BUDGET - pre_energy)
+    remaining_slots = max(0, MAX_SLIPS - pre_count - len(urgent_slips))
+    backlog_normal = [t for t in backlog if t.id not in due_today_ids]
+    task_batch = select_batch(backlog_normal, budget=remaining_budget, max_slips=remaining_slots)
     task_slips = [(_render_task_slip(t, conn, _today), t.id, _eff_energy(t)) for t in task_batch]
 
-    all_slips = pre_allocated + task_slips
+    all_slips = pre_allocated + urgent_slips + task_slips
     if not all_slips:
         logger.info('morning: budget exhausted by habits/recurring — no task slots')
         return True
@@ -347,14 +362,17 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
         f'morning: {len(all_slips)} slip(s) — '
         f'{len(chain_slips)} chain(s), {len(habit_slips)} habit(s), '
         f'{len(recurring_slips)} recurring, {len(maintenance_slips)} maintain, '
-        f'{len(task_slips)} task(s) — {total_energy} energy pts'
+        f'{len(urgent_slips)} urgent, {len(task_slips)} task(s) — {total_energy} energy pts'
     )
 
-    # 5. Print
+    # 6. Print
     slips = [s for s, _, _ in all_slips]
     task_ids = [tid for _, tid, _ in all_slips]
-    # QR only for tasks (and only when a URL was saved); habits/recurring/chains get None
-    full_qr = [None] * len(pre_allocated) + [t.url for t in task_batch]
+    full_qr = (
+        [None] * len(pre_allocated)
+        + [t.url for t in due_today]
+        + [t.url for t in task_batch]
+    )
 
     ok = print_batch(
         slips,
@@ -367,13 +385,13 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     if not ok:
         return False
 
-    # 6. Mark tasks printed
-    for t in task_batch:
+    # 7. Mark tasks printed
+    for t in due_today + task_batch:
         if t.id:
             mark_task_printed(conn, t.id, 'morning')
 
-    # 7. Overflow notification
-    printed_ids = {t.id for t in task_batch if t.id}
+    # 8. Overflow notification (due-today tasks are in printed_ids so they won't overflow)
+    printed_ids = due_today_ids | {t.id for t in task_batch if t.id}
     overflow = _overflow_tasks(backlog, printed_ids)
     if overflow:
         logger.info(f'morning: {len(overflow)} overflow task(s) — notifying')
