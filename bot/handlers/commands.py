@@ -5,12 +5,46 @@ from loguru import logger
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
+from agents.triage import summarize_backlog
 from bot.security import authorized
 from config.settings import BOT_VERSION
 from db.init import get_connection
 from db.queries import list_tasks_by_status, list_unpurchased, mark_task_printed
 
-_LIST_LIMIT = 10
+_LIST_LIMIT = 15
+
+
+def _format_task_list(tasks: list, *, summary: str | None, limit: int | None) -> str:
+    today = date.today()
+    count = len(tasks)
+    lines = [f"📋 *Backlog* ({count} task{'s' if count != 1 else ''})"]
+
+    if summary:
+        lines.append("")
+        lines.append(summary)
+
+    lines.append("")
+    shown = tasks if limit is None else tasks[:limit]
+    for i, task in enumerate(shown, 1):
+        line = f"{i}. {task.title}"
+        if task.due_date:
+            delta = (task.due_date.date() - today).days
+            if delta == 0:
+                line += " — due *today*"
+            elif delta == 1:
+                line += " — due tomorrow"
+            elif delta < 0:
+                line += f" — *overdue* ({-delta}d)"
+            elif delta <= 7:
+                line += f" — due in {delta}d"
+        if task.constraints:
+            line += " ⚠️"
+        lines.append(line)
+
+    if limit is not None and count > limit:
+        lines.append(f"_…and {count - limit} more_")
+
+    return "\n".join(lines)
 
 
 @authorized
@@ -32,29 +66,35 @@ async def list_tasks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         await update.message.reply_text("Backlog is empty. Send me a task to add one.")
         return
 
-    today = date.today()
-    lines = [f"📋 *Backlog* ({len(tasks)} task{'s' if len(tasks) != 1 else ''})"]
+    summary = summarize_backlog(tasks)
+    text = _format_task_list(tasks, summary=summary, limit=_LIST_LIMIT)
 
-    for i, task in enumerate(tasks[:_LIST_LIMIT], 1):
-        line = f"{i}. {task.title}"
-        if task.due_date:
-            delta = (task.due_date.date() - today).days
-            if delta == 0:
-                line += " — due *today*"
-            elif delta == 1:
-                line += " — due tomorrow"
-            elif delta < 0:
-                line += f" — *overdue* ({-delta}d)"
-            elif delta <= 7:
-                line += f" — due in {delta}d"
-        if task.constraints:
-            line += " ⚠️"
-        lines.append(line)
-
+    keyboard = None
     if len(tasks) > _LIST_LIMIT:
-        lines.append(f"_…and {len(tasks) - _LIST_LIMIT} more_")
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton(
+                f"Show all {len(tasks)} tasks",
+                callback_data="list_all",
+            )
+        ]])
 
-    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+    await update.message.reply_text(text, parse_mode="Markdown", reply_markup=keyboard)
+
+
+@authorized
+async def list_all_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+
+    conn = get_connection()
+    try:
+        tasks = list_tasks_by_status(conn, "backlog")
+    finally:
+        conn.close()
+
+    logger.info(f'list_all_callback user_id={update.effective_user.id} results={len(tasks)}')
+    text = _format_task_list(tasks, summary=None, limit=None)
+    await query.edit_message_text(text, parse_mode="Markdown")
 
 
 @authorized

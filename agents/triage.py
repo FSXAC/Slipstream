@@ -409,6 +409,51 @@ def decompose_task(title: str, description: str = "") -> Optional[list[str]]:
         return None
 
 
+def summarize_backlog(tasks: list) -> str:
+    """Return a 2-3 sentence plain-text summary of the backlog via Haiku.
+
+    Falls back to empty string on API failure — callers should handle gracefully.
+    """
+    if not tasks:
+        return ""
+
+    today = date.today()
+    overdue_count = sum(1 for t in tasks if t.due_date and t.due_date.date() < today)
+
+    lines = []
+    for t in tasks:
+        parts = [t.title]
+        if t.due_date:
+            delta = (t.due_date.date() - today).days
+            if delta < 0:
+                parts.append(f"[overdue {-delta}d]")
+            elif delta <= 3:
+                parts.append(f"[due in {delta}d]")
+        if t.energy_score:
+            parts.append(f"[E={t.energy_score}]")
+        if t.carryover_count:
+            parts.append(f"[carried {t.carryover_count}x]")
+        lines.append(" ".join(parts))
+
+    task_list = "\n".join(f"- {l}" for l in lines)
+    prompt = (
+        f"Backlog: {len(tasks)} tasks, {overdue_count} overdue.\n\n"
+        f"{task_list}\n\n"
+        "Write 2-3 sentences: main themes, what's time-sensitive or overdue, "
+        "any pattern worth noting. Be direct and practical. Plain text only, no markdown."
+    )
+
+    try:
+        return call(
+            [{"role": "user", "content": prompt}],
+            model=HAIKU,
+            max_tokens=150,
+        )
+    except Exception as exc:
+        logger.warning(f"triage.summarize_backlog failed ({exc!r}); skipping summary")
+        return ""
+
+
 if __name__ == "__main__":
     samples = [
         "Buy milk",
