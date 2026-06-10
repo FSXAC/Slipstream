@@ -30,10 +30,10 @@ No AI, no Telegram. Just the core loop.
 
 ### 1.1 Hardware Setup
 - [x] Purchase thermal receipt printer — Rongta RP820 with autocutter
-- [ ] Assign static IP to Rongta RP820 on home router (reserve by MAC address) _(deferred — no Ethernet switch yet)_
-- [ ] Confirm printer is reachable at static IP from mac mini (`ping <printer-ip>`) _(deferred)_
-- [ ] Install `python-escpos` and confirm TCP connection on port 9100 _(network deferred; USB working)_
-- [x] Print a test page via `python-escpos` USB driver
+- [x] Assign static IP to Rongta RP820 — printer configured with static IP 192.168.1.87 (MAC a8:01:57:51:64:39)
+- [x] Confirm printer is reachable at static IP from mac mini — port 9100 open via TCP
+- [x] Install `python-escpos` and confirm TCP connection on port 9100
+- [x] Print a test page via `python-escpos` Network driver
 - [x] Measure printable width in characters at target font size — confirmed 42 chars at 80mm
 - [x] Test autocutter trigger via ESC/POS `cut()` command
 
@@ -108,7 +108,7 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
 - [x] All 8 slip variants rendered and checked
 
 ### 1.5 Print Agent ✅ Complete
-- [x] Write `agents/printer.py` — USB via `Usb(0x0FE6, 0x811E)`; `PRINTER_CONNECTION` flag swaps to `Network(ip, 9100)`
+- [x] Write `agents/printer.py` — `Network(192.168.1.87, 9100)` via `python-escpos`; `PRINTER_CONNECTION` flag supports USB fallback
 - [x] `print_slip(text, ...)` — prints a single pre-formatted slip
 - [x] `print_batch(slips, ...)` — one connection for the whole batch
 - [x] `print_task(task, ...)` — high-level API: formats via `render_oneoff` and prints
@@ -517,11 +517,50 @@ Habit science says build one habit at a time. This phase adds a two-stage model:
 - [x] `test_morning.py`: all-maintaining habits aggregate into one block slip (energy=1); mixed stack stays as chain slip; maintaining habit skipped by standalone builder
 - [x] `test_habits.py`: 3-habit developing limit enforced, `/habit graduate` promotes stage, `habit_grad_callback` updates DB, list shows stage markers
 
+### 6.8 Per-Habit Energy Scoring
+
+- [x] `Habit.energy_score` field added — `INTEGER NOT NULL DEFAULT 3`; migration 7 in `db/init.py`
+- [x] `_habit_eff_energy(habit)` in `morning.py` — stored score +1 if developing, clamped to 5
+- [x] `_build_chains` and `_build_standalone_habits` use `_habit_eff_energy` (not fixed `DEFAULT_ENERGY_SCORE`)
+- [x] `_add_habit` in `bot/handlers/habits.py` calls `score_energy(name)` via Haiku at creation time
+- [x] `agents/backfill_habit_energy.py` — one-shot script to retroactively score all existing habits
+- [x] `update_habit_energy(conn, habit_id, energy_score)` added to `db/queries.py`
+
+### 6.9 3am Energy Tracking
+
+- [x] `daily_stats` table added — `(date TEXT PRIMARY KEY, energy_completed INTEGER NOT NULL DEFAULT 0)`; migration 6 in `db/init.py`; schema.sql updated
+- [x] `_record_yesterday_energy(conn)` in `agents/rescore.py` — sums energy of tasks completed yesterday, upserts into `daily_stats` at 3am rescore
+
+### 6.10 /more Command
+
+- [x] `/more` in `bot/handlers/commands.py` — picks top-priority backlog task (respects business-hours deferral), prints one extra slip on demand, marks as printed
+- [x] Registered in `bot/bot.py`; added to `/help`
+
+### 6.11 Note Word-Wrap Fix
+
+- [x] `_wrap_lines(text, prefix)` added to `agents/formatter.py` — full word-wrap into as many lines as needed (no 2-line cap)
+- [x] `render_note` updated to use `_wrap_lines` instead of `_title_lines`; handles multi-paragraph text with blank-line preservation
+
+### 6.12 Printer Diagnostic Command
+
+- [x] `agents/printer_diag.py` — standalone diagnostic module: `run_diag()` opens one TCP connection, queries paper status, optionally prints test slip, pulls last 5 `print_log` entries; runnable as CLI
+- [x] `/diag` in `bot/handlers/commands.py` — replies with connection status, paper level, recent print history
+- [x] `/diag test` — same report plus prints a minimal test slip (probe + test share one connection)
+- [x] Paper status query skipped for USB — RP820 does not respond to ESC/POS status over USB; works over TCP
+- [x] Registered in `bot/bot.py`; added to `/help`
+
+### 6.13 Printer: Ethernet
+
+- [x] Printer switched from USB to Ethernet — `PRINTER_CONNECTION = "network"`, `PRINTER_IP = "192.168.1.87"` in `config/settings.py`
+- [x] Paper status via ESC/POS now works (TCP only)
+- [x] USB vendor/product IDs retained in settings as fallback reference
+
 ### Phase 6 Smoke Test
 > Add a 4th developing habit via Telegram — bot prompts to graduate or add as maintaining.
 > After 8 consecutive quota-met weeks, Telegram notification announces promotion.
 > Morning print: developing habits on dedicated slips; all maintaining habits on one compact block.
 > Mixed stack prints as full chain slip with progress bar for developing, checkbox for maintaining.
+> `/more` prints one extra task on demand. `/diag test` confirms printer connectivity and fires a test slip.
 
 ---
 
@@ -607,7 +646,10 @@ Replaced the plain-text pace nudge with an interactive inline keyboard that matc
   - `DAILY_ENERGY_BUDGET = 14`, `MAX_SLIPS = 8`
   - `CALENDAR_BUDGET_REDUCTION = 4`
   - `STALE_TASK_DAYS = 14`, `MAX_STACK_LENGTH = 3`
-  - `DEFAULT_ENERGY_SCORE = 3`
+  - `DEFAULT_ENERGY_SCORE = 3`, `DEFAULT_HABIT_ENERGY = 3`
+  - `HABIT_COMPLETION_MODE = "optimistic"` (optimistic | pessimistic)
+  - `HABIT_MAX_DEVELOPING = 3`, `HABIT_PROMOTION_THRESHOLD = 8`
+  - `PRINTER_CONNECTION = "network"`, `PRINTER_IP = "192.168.1.87"`, `PRINTER_PORT = 9100`
   - `SLIP_WIDTH = 42`
 
 ---
@@ -633,17 +675,21 @@ Replaced the plain-text pace nudge with an interactive inline keyboard that matc
 │   ├── formatter.py              # all slip variants
 │   ├── printer.py                # print_task / print_tasks + low-level print_slip / print_batch
 │   ├── morning_static.py         # Phase 1 static batch (uses print_tasks)
-│   ├── morning.py                # Phase 2+ live agent
-│   ├── evening.py                # stub → full implementation in Phase 2.5
-│   └── ondemand.py               # Phase 2.7
+│   ├── morning.py                # 7am agent: chain + stage-aware habit assembly
+│   ├── evening.py                # 9pm carry-over, habit check-in, pace nudge, promotions
+│   ├── rescore.py                # 3am nightly rescore + daily_stats energy tracking
+│   ├── ondemand.py               # immediate IF TIME slip
+│   ├── printer_diag.py           # /diag — connection check, paper status, print history
+│   └── backfill_habit_energy.py  # one-shot: score energy for all existing habits
 │
 ├── bot/
 │   ├── bot.py
 │   ├── security.py
 │   └── handlers/
 │       ├── capture.py
-│       ├── commands.py
+│       ├── commands.py           # /list /more /sl /note /diag /ping /help /version
 │       ├── carryover.py
+│       ├── habit_checkin.py      # habit_done/missed/alldone/nonedone callbacks
 │       ├── habits.py
 │       ├── recurring.py
 │       └── stacks.py
@@ -663,6 +709,11 @@ Replaced the plain-text pace nudge with an interactive inline keyboard that matc
 │   ├── test_printer.py
 │   ├── test_triage.py
 │   ├── test_claude_client.py
+│   ├── test_evening.py
+│   ├── test_morning.py
+│   ├── test_habits.py
+│   ├── test_carryover.py
+│   ├── test_task_mgmt.py
 │   └── test_hardware.py          # --hardware only
 │
 ├── web/
@@ -694,7 +745,7 @@ Replaced the plain-text pace nudge with an interactive inline keyboard that matc
 
 | Phase | Done When |
 |---|---|
-| 1 — Foundation | ✅ Printer reliably prints via USB at 7am after mac mini reboot. 211 tests pass. |
+| 1 — Foundation | ✅ Printer reliably prints via Ethernet (192.168.1.87:9100) at 7am after mac mini reboot. 185 tests pass. |
 | 2 — Telegram Bot | Tasks captured via phone print next morning. Evening carry-over works. |
 | 3 — Intelligence | "Clean the apartment" decomposes correctly. Weekend calls defer. Stale tasks surface. |
 | 4 — Habits & Stacks | Habits configured via bot. Chains print as single slips. Weekly digest arrives. |

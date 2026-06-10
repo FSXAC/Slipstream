@@ -12,9 +12,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-Slipstream is a Python-based personal task management system that prints daily tasks as thermal receipt slips. The primary output surface is a **Rongta RP820 thermal receipt printer** (80mm width, 42 chars per line) currently connected via USB (Ethernet planned once a switch is available, port 9100). All interaction — task capture, carry-over, config — happens through a **Telegram bot**. Intelligence lives in a **Claude API triage layer**, not at input time.
+Slipstream is a Python-based personal task management system that prints daily tasks as thermal receipt slips. The primary output surface is a **Rongta RP820 thermal receipt printer** (80mm width, 42 chars per line) connected via **Ethernet at 192.168.1.87, port 9100**. All interaction — task capture, carry-over, config — happens through a **Telegram bot**. Intelligence lives in a **Claude API triage layer**, not at input time.
 
-USB IDs: VENDOR_ID=0x0FE6, PROD_ID=0x811E. Development and testing should use `agents/formatter.py` output to stdout until hardware is needed.
+USB IDs (retained for reference): VENDOR_ID=0x0FE6, PROD_ID=0x811E. Development and testing should use `agents/formatter.py` output to stdout until hardware is needed.
 
 **iMCP is set up** — Apple Calendar, Contacts, and Reminders are available via MCP tools for context-aware features (calendar density for morning batch load, contact lookup, etc.).
 
@@ -22,51 +22,91 @@ USB IDs: VENDOR_ID=0x0FE6, PROD_ID=0x811E. Development and testing should use `a
 
 ## Project Status
 
-Currently in **Phase 1 (Foundation)**. Phase 1.2 (directory structure, venv, `.gitignore`, `requirements.txt`, `config/settings.py`) and Phase 1.3 (full SQLite layer) are **complete**.
+**Phases 1–6 complete.** The system is fully operational.
 
-Remaining Phase 1 work: hardware setup (printer static IP, TCP test), launchd plists, and `agents/formatter.py` + `agents/printer.py` + `agents/morning_static.py`.
-
-Phase 2 and beyond depend on Telegram bot credentials (`.env`). Phase 3 adds Claude API integration.
+- Phase 1: SQLite + Ethernet printer working, static slip output
+- Phase 2: Telegram bot — capture, carry-over, evening check-in
+- Phase 3: Claude triage — energy scoring, decomposition, dedup, constraint detection, priority scoring
+- Phase 4: Habits & stacks — quota tracking, habit chaining, pace nudges
+- Phase 5: Task lifecycle — `/task urgent/boost/snooze/due/cancel/rename/info`
+- Phase 6: Habit stages — developing/maintaining, auto-promotion, per-habit energy, `/more`, `/diag`
 
 The venv is at `.venv/` — activate with `source .venv/bin/activate` before running anything.
 
 ---
 
-## Directory Structure (To Be Created)
+## Directory Structure
 
 ```
 ~/Dev/Slipstream/
 ├── .env                          # secrets — never committed
 ├── requirements.txt
 ├── db/
-│   ├── schema.sql                # all table definitions
-│   ├── init.py                   # initialise DB, run migrations
+│   ├── schema.sql                # all table definitions (fresh install)
+│   ├── init.py                   # initialise DB, run migrations (7 migrations)
 │   ├── models.py                 # typed dataclasses per table
 │   └── queries.py                # CRUD helpers
 ├── agents/
-│   ├── claude_client.py          # Claude API wrapper
-│   ├── triage.py                 # decompose, deduplicate, enrich new tasks
+│   ├── claude_client.py          # Claude API wrapper (model param, token logging)
+│   ├── triage.py                 # triage_task, extract_from_ramble, decompose, dedup
 │   ├── scorer.py                 # priority scoring
-│   ├── habit_tracker.py          # quota tracking + pace logic
-│   ├── formatter.py              # renders all slip variants as text
-│   ├── printer.py                # Rongta RP820 TCP interface
-│   ├── morning.py                # 7am agent: chain assembly + print
-│   ├── ondemand.py               # immediate 〔IF TIME〕 slip
-│   ├── evening.py                # 9pm carry-over + habit nudges
-│   └── digest.py                 # Sunday weekly digest
+│   ├── habit_tracker.py          # get_progress, get_pace, should_print_today, days_left_in_window
+│   ├── nl_config.py              # NL parsers for /task, /habit, /recurring, /stack
+│   ├── formatter.py              # renders all slip variants as 42-char thermal text
+│   ├── printer.py                # Network(192.168.1.87, 9100) via python-escpos
+│   ├── printer_diag.py           # /diag — connection check, paper status, recent print history
+│   ├── morning.py                # 7am agent: stage-aware chain + task assembly
+│   ├── morning_static.py         # Phase 1 static batch (kept for reference)
+│   ├── rescore.py                # 3am nightly rescore + daily_stats energy tracking
+│   ├── evening.py                # 9pm: carry-over keyboard, habit check-in, pace nudge, promotions
+│   ├── ondemand.py               # immediate IF TIME slip
+│   ├── digest.py                 # Sunday weekly digest
+│   ├── notify.py                 # Telegram fallback when printer unreachable
+│   ├── reprint_habits.py         # one-shot: reprint today's habit slips
+│   └── backfill_habit_energy.py  # one-shot: score energy for all existing habits via Haiku
 ├── bot/
 │   ├── bot.py                    # main entrypoint (python-telegram-bot)
+│   ├── security.py               # @authorized decorator, TELEGRAM_ALLOWED_USER_IDS
 │   └── handlers/
-│       ├── capture.py            # free-text task capture
-│       ├── commands.py           # /list /sl /help
-│       ├── carryover.py          # inline button callbacks
-│       ├── habits.py             # NL habit management
+│       ├── capture.py            # free-text task capture; buy:/i:/breakdown:/ramble: prefixes
+│       ├── commands.py           # /list /more /sl /note /diag /ping /help /version
+│       ├── carryover.py          # carry:/done_all inline button callbacks
+│       ├── habit_checkin.py      # habit_done/missed/alldone/nonedone callbacks
+│       ├── habits.py             # NL habit management + habit_grad_callback
 │       ├── recurring.py          # NL recurring task management
-│       └── stacks.py             # habit stack management
+│       ├── stacks.py             # habit stack management
+│       ├── task_mgmt.py          # /task command handler
+│       ├── dedup.py              # dedup:merge/keep/replace callbacks
+│       ├── shopping.py           # shop_print callback
+│       └── stale.py              # stale:keep/delete callbacks
 ├── config/
-│   └── settings.py               # non-secret tunables (times, limits)
-├── launchd/                      # macOS daemon plists
-└── tests/
+│   ├── settings.py               # non-secret tunables (see below)
+│   └── log_setup.py              # loguru structured logging setup
+├── launchd/                      # macOS LaunchAgent plists
+│   ├── com.slipstream.morning.plist     # 7am
+│   ├── com.slipstream.evening.plist     # 9pm
+│   ├── com.slipstream.evening-timeout.plist  # 10pm
+│   ├── com.slipstream.rescore.plist     # 3am
+│   ├── com.slipstream.bot.plist         # persistent daemon
+│   └── com.slipstream.digest.plist      # Sunday 8pm
+├── tests/
+│   ├── conftest.py               # db_conn fixture, --hardware flag
+│   ├── test_db.py
+│   ├── test_formatter.py
+│   ├── test_printer.py
+│   ├── test_triage.py
+│   ├── test_claude_client.py
+│   ├── test_evening.py
+│   ├── test_morning.py
+│   ├── test_habits.py
+│   ├── test_carryover.py
+│   ├── test_task_mgmt.py
+│   ├── test_dedup.py
+│   ├── test_habit_checkin.py
+│   └── test_hardware.py          # --hardware flag only
+├── web/
+│   └── app.py                    # Flask debug UI (table browser/editor, port 5001)
+└── logs/                         # gitignored
 ```
 
 ---
@@ -83,22 +123,24 @@ pytest tests/
 # Run a single test file
 pytest tests/test_formatter.py -v
 
-# Run a single test
-pytest tests/test_formatter.py::test_oneoff_slip -v
-
-# Manually trigger an agent (once launchd plists are installed)
+# Manually trigger an agent
 launchctl start com.slipstream.morning
+launchctl start com.slipstream.bot   # restart bot
 
 # Check launchd logs
 tail -f /tmp/slipstream-morning.log
 tail -f /tmp/slipstream-evening.log
+tail -f /tmp/slipstream-bot.log
+
+# Printer diagnostics
+python agents/printer_diag.py
+python agents/printer_diag.py test   # also prints a test slip
 
 # Initialise / migrate the database
 python db/init.py
 
-# Check printer reachability
-ping <printer-ip>
-python -c "from agents.printer import check_reachable; print(check_reachable())"
+# Backfill habit energy scores (run once after adding habits pre-Phase 6)
+python agents/backfill_habit_energy.py
 ```
 
 ---
@@ -108,74 +150,95 @@ python -c "from agents.printer import check_reachable; print(check_reachable())"
 ### Slip formatting
 - **42-char line limit** at standard thermal font (80mm roll)
 - All slip variants are defined in `agents/formatter.py` — never format slip text inline elsewhere
-- Slip variants: one-off, carried-over, decomposed subtask, habit + progress, habit chain (with `↓ then`), recurring maintenance, on-demand `〔IF TIME〕`, shopping list
+- Slip variants: one-off task, carried-over task, decomposed subtask, habit (developing/maintaining), habit chain, MAINTAIN block, recurring, on-demand IF TIME, shopping list, note
+- `_wrap_lines` for notes (unlimited lines); `_title_lines` for task titles (2-line cap)
 - Emojis in slip text must be tested on physical hardware — not all render correctly
 
 ### Task lifecycle
 Tasks move through statuses: `inbox → backlog → printed → done / cancelled`. The morning agent changes `backlog` to `printed`; the evening agent resolves `printed` to `done` or back to `backlog` (carry-over). On-demand tasks go directly to `printed` and default to `dropped` (not `done`) if ignored at evening carry-over.
 
 ### Morning agent assembly order
-1. Build habit chains first (stacked habits for today)
-2. Surface high-priority recurring items in advance window
-3. Fill remaining slots with scored one-off tasks until energy budget is spent
-4. Check calendar load via iMCP — busy days reduce budget by up to 4 pts
-5. **Energy budget: 14 pts/day** (`DAILY_ENERGY_BUDGET`); **hard cap: 8 slips** (`MAX_SLIPS`)
-6. Always include ≥1 task with `energy_score` ≤ 2; never >2 tasks with `energy_score` = 5
-7. Tasks with NULL `energy_score` (not yet triaged) are treated as 3 (medium)
+1. Build habit chains first — stacks with ≥1 developing habit → full chain slip; all-maintaining stacks → maintenance block
+2. Standalone developing habits → full habit slip each
+3. All maintaining habits + all-maintaining stacks → one shared `MAINTAIN` block (energy = 1)
+4. Surface high-priority recurring items in advance window
+5. Fill remaining slots with scored one-off tasks until energy budget is spent
+6. Check calendar load via iMCP — busy days reduce budget by up to 4 pts
+7. **Energy budget: 14 pts/day** (`DAILY_ENERGY_BUDGET`); **hard cap: 8 slips** (`MAX_SLIPS`)
+8. Always include ≥1 task with `energy_score` ≤ 2; never >2 tasks with `energy_score` = 5
+9. Tasks with NULL `energy_score` treated as 3; habits use `energy_score + 1 if developing` (clamped to 5)
 
 ### Triage agent
-A Python module (`agents/triage.py`) called inline by the bot handler — not a separate process. Runs on tasks in `inbox` status and calls Anthropic API directly. Subtasks and model selection:
-- **`triage_task`** (Haiku): single combined call — normalises NL title, scores energy 1–5, extracts scheduling (due_date + note). Replaces separate energy-scoring and intent-parsing steps.
-- **`extract_from_ramble`** (Sonnet): brain-dump extraction — grades each extracted task on the Eisenhower matrix; Q1+Q2 → backlog, Q3+Q4 → dropped.
-- **Decomposition** (Sonnet): breaks tasks into subtasks linked by `parent_id`. Only triggered by explicit `breakdown:` prefix.
-- **Deduplication** (Haiku): checks semantic similarity against existing backlog. Excludes tasks printed today.
+A Python module (`agents/triage.py`) called inline by the bot handler — not a separate process. Subtasks and model selection:
+- **`triage_task`** (Haiku): normalises NL title + energy 1–5 + scheduling (due_date + note) in one call
+- **`extract_from_ramble`** (Sonnet): brain-dump extraction, Eisenhower matrix grading
+- **Decomposition** (Sonnet): breaks tasks into subtasks linked by `parent_id`. `breakdown:` prefix only.
+- **Deduplication** (Haiku): semantic similarity check against existing backlog
 
 Capture prefixes: plain text → task, `buy:` → shopping list, `i:` → impulse IF TIME print, `breakdown:` → decompose, `ramble:` → brain-dump extraction.
 Constraint tags (appended to any task title): `[biz]`, `[biz: hours]`, `[weekend]`, `[weekday]`, `[hours: ...]` — parsed without an API call.
 
-`agents/claude_client.py` accepts a `model` parameter — Haiku is the default; Sonnet is passed explicitly for decomposition, ramble extraction, and NL config parsing. All triage steps fall back gracefully on API failure — never blocks capture.
-
-### Habit quota logic
-Habits have a `quota` and `window` (week/month). The morning agent checks pace before printing a habit slip: suppress if quota already met, print if behind pace or on a preferred day, send a Telegram nudge if `nudge_threshold` is breached. Window resets: weeks on Monday 00:00, months on the 1st. Habit completion is logged via Telegram, not inferred.
+### Habit stages
+- **Developing** (≤3 active at once): full slip per habit, `[*]` prefix, +1 energy bonus (capped at 5)
+- **Maintaining** (unlimited): compact `MAINTAIN` block, `○` prefix, energy = 1 for the whole block
+- Auto-promotion: after `HABIT_PROMOTION_THRESHOLD` (8) consecutive quota-met windows, habit moves to maintaining; Telegram notification sent
+- Manual graduation: `/habit graduate [name]` or inline button callback `habit_grad:<action>:<id>`
 
 ### Habit stacking design
-Habits are independent rows in the `habits` table. A stack is an ordered array of `habit_id`s in `habit_stacks.steps` (max 3). This means habits must exist in the DB before they can be added to a stack — but the bot UX hides this: the `/stack` handler resolves names to IDs and **creates missing habits inline** if they don't exist yet.
-
-Both interaction patterns should work:
-- **Two-step**: create habits individually, then chain them ("add a habit: meditate 5×/week", then "stack: meditate → journal")
-- **One-shot**: describe the full stack and let the handler create everything ("morning stack: meditate then journal, 5×/week")
-
-**Key invariant — stacks are a print hint, not a constraint**: a habit that belongs to a stack still fires as a standalone slip on days when the stack doesn't print (e.g. a rest day for one of the other habits). The morning agent suppresses the standalone slip only when the stack is already being printed that day. This means no habit is ever silently skipped just because it's in a stack.
+Habits are independent rows in `habits`. A stack is an ordered array of `habit_id`s in `habit_stacks.steps` (max 3). Stack is a **print-together hint, not a constraint** — a habit in a stack still fires as standalone on days the stack doesn't print.
 
 ### Printer interface
-`agents/printer.py` connects to `Network("<ip>", port=9100)` via `python-escpos`. Always check network reachability before printing. On failure: send the full task list as a Telegram message and create a "check printer" task in the backlog (high priority). Log all print jobs to `print_log` with `print_type` and `outcome`.
+`agents/printer.py` connects to `Network("192.168.1.87", 9100)` via `python-escpos`. Always check reachability before printing. On failure: send task list as Telegram message (`notify.py`) and create a "check printer" task in the backlog. Log all print jobs to `print_log`. Paper status queries work over TCP (not USB — the RP820 ignores ESC/POS status commands over USB).
 
 ### Bot security
-The Telegram bot must hard-check the sender's user ID against an allowlist (stored in `.env`). Silently ignore any other sender — no error reply.
+Hard-check sender's user ID against allowlist (`TELEGRAM_ALLOWED_USER_IDS` in `.env`). Silently ignore any other sender.
 
 ### Scheduling
-Agents run as macOS `launchd` user agents (plists in `~/Library/LaunchAgents/`). Morning agent at 7am, evening agent at 9pm. The bot runs as a persistent launchd daemon. All agents must catch top-level exceptions and log them — a crash must not kill the launchd process.
+All agents run as macOS launchd user agents (`~/Library/LaunchAgents/`). Morning 7am, evening 9pm, timeout 10pm, rescore 3am, digest Sunday 8pm. Bot runs as persistent daemon. All agents must catch top-level exceptions and log — a crash must not kill the launchd process.
 
 ### Config management
-After initial setup, all habit/recurring/stack config changes happen via the Telegram bot using NL interpreted by Claude API. Direct YAML file edits are only for bootstrapping. `habits.yaml` and `recurring.yaml` in the repo root are the seed data for the initial DB import.
+All habit/recurring/stack changes happen via the Telegram bot using NL interpreted by Claude. `config/settings.py` holds non-secret tunables — never put secrets there.
 
 ### Logging
-Structured format: `[timestamp] [agent] [level] message`. One log file per agent in `logs/` (gitignored). Log Claude API token usage per call for cost tracking.
+Structured format via loguru: `[timestamp] [agent] [level] message`. One log file per agent under `/tmp/slipstream-*.log`. Claude API token usage logged per call for cost tracking.
 
 ---
 
 ## Data Model Quick Reference
 
-The SQLite schema has six tables: `tasks`, `habits`, `habit_completions`, `habit_stacks`, `recurring`, `print_log`, and `shopping_items`. See `slipstream-project-overview.md` §9.3 for full column definitions.
+Tables: `tasks`, `habits`, `habit_completions`, `habit_stacks`, `recurring`, `print_log`, `shopping_items`, `daily_stats`, `schema_version`.
 
 Key fields:
 - `tasks.status`: `inbox | backlog | printed | done | cancelled`
-- `tasks.print_type`: `morning | on_demand` (set at print time, also in `print_log`)
+- `tasks.print_type`: `morning | on_demand`
 - `tasks.constraints`: JSON blob — `{"type": "business_hours", "note": "Mon–Fri 9am–5pm"}`
-- `tasks.energy_score`: `INTEGER 1–5`, set by triage (Haiku); NULL until triaged, treated as 3
+- `tasks.energy_score`: `INTEGER 1–5`, set by triage (Haiku); NULL treated as 3
 - `tasks.estimated_minutes`: `INTEGER`, triage estimate; informational only
+- `habits.stage`: `developing | maintaining`
+- `habits.energy_score`: `INTEGER NOT NULL DEFAULT 3`, set by Haiku at creation
+- `habits.consecutive_windows`: streak counter for auto-promotion
 - `habit_stacks.steps`: JSON ordered array of `habit_id`s (max 3 steps)
-- `print_log.outcome`: `cleared | carried_over | pending | dropped`
+- `print_log.outcome`: `pending | cleared | carried_over | dropped | error`
+- `daily_stats.energy_completed`: total energy of tasks completed that day (set at 3am rescore)
+
+---
+
+## Settings Reference (`config/settings.py`)
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `DAILY_ENERGY_BUDGET` | 14 | Total energy pts available per morning |
+| `MAX_SLIPS` | 8 | Hard cap on slip count |
+| `DEFAULT_ENERGY_SCORE` | 3 | Assumed score for tasks with NULL energy_score |
+| `DEFAULT_HABIT_ENERGY` | 3 | Fallback when habit energy scoring fails |
+| `HABIT_COMPLETION_MODE` | `"optimistic"` | Auto-log at 9pm; tap Missed to undo |
+| `HABIT_MAX_DEVELOPING` | 3 | Max habits in developing stage at once |
+| `HABIT_PROMOTION_THRESHOLD` | 8 | Consecutive quota-met windows to auto-promote |
+| `STALE_TASK_DAYS` | 14 | Days before a backlog task surfaces for review |
+| `PRINTER_CONNECTION` | `"network"` | `"usb"` or `"network"` |
+| `PRINTER_IP` | `"192.168.1.87"` | Rongta RP820 static IP |
+| `PRINTER_PORT` | 9100 | ESC/POS TCP port |
+| `SLIP_WIDTH` | 42 | Characters per line at 80mm thermal font |
 
 ---
 
@@ -184,10 +247,11 @@ Key fields:
 ```
 python-telegram-bot   # Telegram bot framework
 anthropic             # Claude API client
-python-escpos         # Thermal printer control via TCP
+python-escpos         # Thermal printer ESC/POS control via TCP
+pyusb + libusb        # USB backend (retained; not active in network mode)
 python-dotenv         # Load .env
+flask                 # Web debug UI
 pytest                # Test runner
 loguru                # Structured logging
+pyyaml                # Seed data import
 ```
-
-`sqlite3` is stdlib — no install needed. `apscheduler` is available as a backup if launchd proves insufficient.
