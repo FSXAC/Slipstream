@@ -23,6 +23,9 @@ DATA_TABLES = [
     "shopping_items",
 ]
 ALLOWED_TABLES = frozenset(DATA_TABLES)
+TASK_OPEN_STATUSES = ("inbox", "backlog", "printed")
+TASK_CLOSED_STATUSES = ("done", "cancelled")
+VALID_SORT_DIRS = {"asc", "desc"}
 
 
 @app.context_processor
@@ -38,12 +41,16 @@ def _get_columns(table: str) -> list[dict]:
         conn.close()
 
 
-def _get_rows(table: str) -> list[dict]:
-    conn = get_connection()
-    try:
-        return [dict(r) for r in conn.execute(f"SELECT * FROM {table}").fetchall()]
-    finally:
-        conn.close()
+def _get_task_counts(conn) -> dict:
+    ph_open = ",".join("?" * len(TASK_OPEN_STATUSES))
+    ph_closed = ",".join("?" * len(TASK_CLOSED_STATUSES))
+    open_n = conn.execute(
+        f"SELECT COUNT(*) FROM tasks WHERE status IN ({ph_open})", TASK_OPEN_STATUSES
+    ).fetchone()[0]
+    closed_n = conn.execute(
+        f"SELECT COUNT(*) FROM tasks WHERE status IN ({ph_closed})", TASK_CLOSED_STATUSES
+    ).fetchone()[0]
+    return {"open": open_n, "closed": closed_n, "total": open_n + closed_n}
 
 
 @app.route("/")
@@ -51,9 +58,10 @@ def index():
     conn = get_connection()
     try:
         tables = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in DATA_TABLES}
+        task_counts = _get_task_counts(conn)
     finally:
         conn.close()
-    return render_template("index.html", tables=tables)
+    return render_template("index.html", tables=tables, task_counts=task_counts)
 
 
 @app.route("/<table>")
@@ -61,8 +69,47 @@ def table_view(table):
     if table not in ALLOWED_TABLES:
         abort(404)
     columns = _get_columns(table)
-    rows = _get_rows(table)
-    return render_template("table.html", table=table, columns=columns, rows=rows)
+    valid_cols = {c["name"] for c in columns}
+
+    sort_col = request.args.get("sort", "")
+    sort_dir = request.args.get("dir", "asc")
+    if sort_dir not in VALID_SORT_DIRS:
+        sort_dir = "asc"
+
+    task_counts = None
+    status_filter = None
+    if table == "tasks":
+        raw = request.args.get("filter", "open")
+        status_filter = raw if raw in ("open", "closed", "all") else "open"
+
+    conn = get_connection()
+    try:
+        if table == "tasks":
+            task_counts = _get_task_counts(conn)
+
+        query = f"SELECT * FROM {table}"
+        params: list = []
+        if table == "tasks" and status_filter != "all":
+            statuses = TASK_OPEN_STATUSES if status_filter == "open" else TASK_CLOSED_STATUSES
+            ph = ",".join("?" * len(statuses))
+            query += f" WHERE status IN ({ph})"
+            params.extend(statuses)
+        if sort_col and sort_col in valid_cols:
+            query += f" ORDER BY {sort_col} {'DESC' if sort_dir == 'desc' else 'ASC'}"
+        rows = [dict(r) for r in conn.execute(query, params).fetchall()]
+    finally:
+        conn.close()
+
+    return render_template(
+        "table.html",
+        table=table,
+        columns=columns,
+        rows=rows,
+        sort_col=sort_col,
+        sort_dir=sort_dir,
+        status_filter=status_filter,
+        task_counts=task_counts,
+    )
 
 
 @app.route("/<table>/add", methods=["GET", "POST"])
