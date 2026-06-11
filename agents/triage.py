@@ -91,6 +91,10 @@ Given a task message and today's date, return JSON with:
   "note"              — brief scheduling label shown to the user (e.g. "tomorrow", "this week"), else null
   "constraint_type"   — one of: "business_hours", "weekend_only", "weekday_only", "custom_window", or null
   "constraint_note"   — human-readable window description when constraint_type is set, else null
+  "is_appointment"    — true if this is a calendar event the user will attend (a meeting, appointment,
+                        dinner, lunch, concert, show, visit, going somewhere on a specific date);
+                        false for actionable tasks the user performs independently (call, pay, buy, fix,
+                        clean, make, write, etc.). When in doubt, false.
 
 Title rules:
 - Strip intent phrases: "I want to", "I need to", "remind me to", "I should", "I'm going to", etc.
@@ -125,11 +129,17 @@ Constraint rules — only set constraint_type when the user EXPLICITLY mentions 
 - If business_hours and no custom window given, set constraint_note to "Mon–Fri 9am–5pm"
 - If weekend_only or weekday_only, set constraint_note to null
 
-Examples:
-  "call dentist tomorrow, business hours only" → title: "Call dentist", due_date: tomorrow, constraint_type: "business_hours", constraint_note: "Mon–Fri 9am–5pm"
-  "pay rent this weekend" → title: "Pay rent", due_date: this Saturday, constraint_type: null
-  "buy groceries, weekends only" → title: "Buy groceries", constraint_type: "weekend_only", constraint_note: null
-  "call dentist" → title: "Call dentist", constraint_type: null
+Appointment examples (is_appointment: true):
+  "Go to casa molina June 22" → is_appointment: true
+  "Doctor appointment Thursday" → is_appointment: true
+  "Dinner at Le Crocodile Friday" → is_appointment: true
+  "Meeting with Bob Tuesday" → is_appointment: true
+
+Non-appointment examples (is_appointment: false):
+  "call dentist tomorrow, business hours only" → is_appointment: false, constraint_type: "business_hours"
+  "pay rent this weekend" → is_appointment: false
+  "buy groceries, weekends only" → is_appointment: false
+  "fix leaky faucet" → is_appointment: false
 
 Respond with valid JSON only. No explanation, no markdown fences."""
 
@@ -137,12 +147,12 @@ Respond with valid JSON only. No explanation, no markdown fences."""
 def triage_task(
     text: str,
     today: Optional[date] = None,
-) -> tuple[str, Optional[int], Optional[int], Optional[date], Optional[str], Optional[dict]]:
+) -> tuple[str, Optional[int], Optional[int], Optional[date], Optional[str], Optional[dict], bool]:
     """Single Haiku call: normalise title, score energy, extract scheduling + constraints.
 
-    Returns (clean_title, energy_score, estimated_minutes, due_date, note, constraint).
+    Returns (clean_title, energy_score, estimated_minutes, due_date, note, constraint, is_appointment).
     constraint is a dict like {"type": "business_hours", "note": "Mon–Fri 9am–5pm"} or None.
-    Falls back to (text, None, None, None, None, None) on any failure so capture is
+    Falls back to (text, None, None, None, None, None, False) on any failure so capture is
     never blocked.
     """
     _today = today or date.today()
@@ -186,17 +196,20 @@ def triage_task(
             if cnote:
                 constraint["note"] = cnote
 
+        is_appointment = bool(data.get("is_appointment", False))
+
         mins_str = f"~{minutes}min" if minutes else "?"
         logger.info(
             f'triage_task: {text!r} → title={clean!r} E={energy} {mins_str}'
             + (f' due={due} note={note!r}' if due or note else '')
             + (f' constraint={constraint!r}' if constraint else '')
+            + (' [appointment]' if is_appointment else '')
         )
-        return clean, energy, minutes, due, note, constraint
+        return clean, energy, minutes, due, note, constraint, is_appointment
 
     except Exception as exc:
         logger.warning(f"triage_task failed ({exc!r}); leaving metadata NULL")
-        return text, None, None, None, None, None
+        return text, None, None, None, None, None, False
 
 
 _DEDUP_SYSTEM = """\
