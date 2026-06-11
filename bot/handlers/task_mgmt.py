@@ -26,6 +26,7 @@ from db.queries import (
     update_task_due_date,
     update_task_priority,
     update_task_status,
+    update_task_time_estimate,
     update_task_title,
 )
 
@@ -220,6 +221,7 @@ async def task_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "`/task boost model kit session` — moderate bump\n"
             "`/task snooze pay tax 2 weeks` — defer 14 days\n"
             "`/task due call dentist friday` — set due date\n"
+            "`/task time declutter den 2h` — update time estimate\n"
             "`/task cancel model kit session` — remove from backlog\n"
             "`/task rename old title → new title` — rename\n"
             "`/task info call dentist` — show details",
@@ -348,17 +350,44 @@ async def task_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 parse_mode="Markdown",
             )
 
+        elif action == "time":
+            if not value:
+                await update.message.reply_text(
+                    "Couldn't parse the time. Try: `/task time declutter den 2h`",
+                    parse_mode="Markdown",
+                )
+                return
+            try:
+                minutes = int(value)
+            except (TypeError, ValueError):
+                await update.message.reply_text(
+                    f"Couldn't parse `{value}` as minutes.", parse_mode="Markdown"
+                )
+                return
+            old_mins = task.estimated_minutes
+            update_task_time_estimate(conn, task.id, minutes)
+            conn.commit()
+            logger.info(f'task_cmd: time — {task.title!r} {old_mins} → {minutes}m')
+            old_str = f"{old_mins}m → " if old_mins else ""
+            await update.message.reply_text(
+                f"*{task.title}* — estimate updated: {old_str}{minutes}m",
+                parse_mode="Markdown",
+            )
+
         elif action == "info":
             score = task.priority_score
             score_str = f"{score:.1f}" if score is not None else "unscored"
             due_str = _fmt_date(task.due_date) if task.due_date else "none"
             constraint_str = task.constraints.get("note", "") if task.constraints else "none"
+            mins = task.estimated_minutes
+            time_str = f"{mins}m" if mins else "unset"
             lines = [
                 f"*{task.title}*",
                 f"Status: {task.status}",
                 f"Priority: {score_str}",
                 f"Due: {due_str}",
                 f"Energy: {task.energy_score or 'unscored'}",
+                f"Est. time: {time_str}",
                 f"Carried over: {task.carryover_count}×",
             ]
             if constraint_str and constraint_str != "none":

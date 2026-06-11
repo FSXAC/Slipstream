@@ -147,13 +147,14 @@ Respond with valid JSON only. No explanation, no markdown fences."""
 _TASK_SYSTEM = """\
 You are a task management assistant. Parse the user's command and return JSON:
 
-  "action"     — "urgent" | "boost" | "snooze" | "due" | "cancel" | "rename" | "info"
+  "action"     — "urgent" | "boost" | "snooze" | "due" | "cancel" | "rename" | "info" | "time"
   "task_name"  — the task to act on, as the user referred to it (substring is fine)
   "value"      — depends on action:
                    urgent / boost / cancel / info → omit or null
                    due   → ISO date string "YYYY-MM-DD" resolved from today's date
                    snooze → integer number of days to defer (default 7 if unspecified)
                    rename → new title string
+                   time  → integer number of minutes (convert "2h" → 120, "30min" → 30, "1.5h" → 90)
 
 Actions:
 - "urgent"  — escalate to highest priority (equivalent to "urgent:" prefix)
@@ -163,6 +164,7 @@ Actions:
 - "cancel"  — remove the task from the backlog
 - "rename"  — change the task title
 - "info"    — show current task details
+- "time"    — update the time estimate in minutes ("time declutter den 2h" → 120 minutes)
 
 Today's date will be provided in the user message.
 Resolve relative dates ("tomorrow", "next week", "in 3 days") against it.
