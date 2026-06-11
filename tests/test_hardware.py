@@ -14,7 +14,6 @@ from agents.formatter import (
     render_chain,
     render_habit,
     render_oneoff,
-    render_ondemand,
     render_recurring,
     render_shopping,
     render_subtask,
@@ -113,8 +112,8 @@ class TestHardwareMorningVariety:
         slip = render_recurring(item, today=TODAY)
         assert print_slip(slip, qr_data='PAY MASTERCARD')
 
-    def test_ondemand(self):
-        slip = render_ondemand(
+    def test_immediate_print(self):
+        slip = render_oneoff(
             Task(title='Read one chapter of current book', energy_score=1, estimated_minutes=25),
             today=TODAY,
         )

@@ -11,7 +11,7 @@ from bot.security import authorized
 from db.init import get_connection
 from db.models import Task
 from agents.url_utils import extract_url
-from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, update_task_constraints, update_task_due_date, update_task_energy, update_task_priority, update_task_status, update_task_title, update_task_url
+from db.queries import add_shopping_item, create_task, get_task, list_tasks_by_status, mark_task_printed, update_task_constraints, update_task_due_date, update_task_energy, update_task_priority, update_task_status, update_task_title, update_task_url
 
 SHOPPING_PREFIX = "buy:"
 IMPULSE_PREFIX = "i:"
@@ -36,16 +36,15 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await _add_task(update, context, text)
 
 
-async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
-    if not text:
-        return
+async def _capture_core(
+    update: Update,
+    raw_title: str,
+) -> tuple | None:
+    """URL extract → constraint parse → create inbox task → triage → apply fields.
 
-    # Breakdown prefix opts the user into decomposition explicitly.
-    # If the stripped remainder is itself a buy:/i: prefix, honour that instead.
-    breakdown_requested = text.lower().startswith(BREAKDOWN_PREFIX)
-    raw_title = text[len(BREAKDOWN_PREFIX):].strip() if breakdown_requested else text
-
-    # Extract URL before any AI work — strip it from the title, save separately.
+    Returns (task_id, clean_title, energy, minutes, sched_note, effective_constraint, task_url)
+    or None if a validation error was already replied to the user.
+    """
     raw_title, task_url, had_multiple_urls = extract_url(raw_title)
     if had_multiple_urls:
         await update.message.reply_text(
@@ -58,20 +57,10 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
             "Add a description before the URL, e.g. *Read article: https://...*",
             parse_mode="Markdown",
         )
-        return
+        return None
 
-    if breakdown_requested:
-        if raw_title.lower().startswith(SHOPPING_PREFIX):
-            await _add_shopping(update, raw_title[len(SHOPPING_PREFIX):].strip())
-            return
-        if raw_title.lower().startswith(IMPULSE_PREFIX):
-            await _print_ondemand(update, raw_title[len(IMPULSE_PREFIX):].strip())
-            return
-
-    # Strip inline constraint tag before any API work
     after_tag, inline_constraint = parse_constraint_tag(raw_title)
 
-    # Save as inbox immediately — capture is never blocked by triage
     task = Task(title=after_tag, source="telegram", status="inbox")
     conn = get_connection()
     try:
@@ -80,23 +69,12 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
     finally:
         conn.close()
 
-    # Single combined triage call: normalise title + energy + scheduling + constraint
     today = date.today()
     clean_title, energy, minutes, due_date, sched_note, triage_constraint = await asyncio.to_thread(
         triage_task, after_tag, today
     )
 
-    # Decompose only when explicitly requested (breakdown: prefix)
-    subtask_titles = None
-    if breakdown_requested:
-        subtask_titles = await asyncio.to_thread(decompose_task, clean_title)
-
-    # Score subtask energy concurrently if needed
-    subtask_scores: list[tuple] = []
-    if subtask_titles:
-        subtask_scores = list(await asyncio.gather(
-            *[asyncio.to_thread(score_energy, t) for t in subtask_titles]
-        ))
+    effective_constraint = inline_constraint if inline_constraint is not None else triage_constraint
 
     conn = get_connection()
     try:
@@ -107,17 +85,55 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
                 update_task_energy(conn, task.id, energy, minutes)
             if due_date is not None:
                 update_task_due_date(conn, task.id, datetime(due_date.year, due_date.month, due_date.day))
-            effective_constraint = inline_constraint if inline_constraint is not None else triage_constraint
             if effective_constraint is not None:
                 update_task_constraints(conn, task.id, effective_constraint)
-
             if task_url is not None:
                 update_task_url(conn, task.id, task_url)
+    finally:
+        conn.close()
 
+    return task.id, clean_title, energy, minutes, sched_note, effective_constraint, task_url
+
+
+async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
+    if not text:
+        return
+
+    breakdown_requested = text.lower().startswith(BREAKDOWN_PREFIX)
+    raw_title = text[len(BREAKDOWN_PREFIX):].strip() if breakdown_requested else text
+
+    if breakdown_requested:
+        if raw_title.lower().startswith(SHOPPING_PREFIX):
+            await _add_shopping(update, raw_title[len(SHOPPING_PREFIX):].strip())
+            return
+        if raw_title.lower().startswith(IMPULSE_PREFIX):
+            await _print_ondemand(update, raw_title[len(IMPULSE_PREFIX):].strip())
+            return
+
+    result = await _capture_core(update, raw_title)
+    if result is None:
+        return
+
+    task_id, clean_title, energy, minutes, sched_note, effective_constraint, task_url = result
+
+    # Decompose only when explicitly requested (breakdown: prefix)
+    subtask_titles = None
+    if breakdown_requested:
+        subtask_titles = await asyncio.to_thread(decompose_task, clean_title)
+
+    subtask_scores: list[tuple] = []
+    if subtask_titles:
+        subtask_scores = list(await asyncio.gather(
+            *[asyncio.to_thread(score_energy, t) for t in subtask_titles]
+        ))
+
+    conn = get_connection()
+    try:
+        with conn:
             if subtask_titles:
-                update_task_status(conn, task.id, "cancelled")
+                update_task_status(conn, task_id, "cancelled")
                 subtasks = [
-                    Task(title=t, source="telegram", status="backlog", parent_id=task.id)
+                    Task(title=t, source="telegram", status="backlog", parent_id=task_id)
                     for t in subtask_titles
                 ]
                 for i, st in enumerate(subtasks):
@@ -130,12 +146,13 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
 
     if subtask_titles:
         parts = "\n".join(f"{i}. {t}" for i, t in enumerate(subtask_titles, 1))
-        logger.info(f"Task decomposed: {task.id} — {clean_title!r} → {len(subtask_titles)} subtasks")
+        logger.info(f"Task decomposed: {task_id} — {clean_title!r} → {len(subtask_titles)} subtasks")
         await update.message.reply_text(f"Broken into {len(subtask_titles)} tasks:\n{parts}")
         return
 
     # Atomic task — check for duplicates against backlog,
     # excluding tasks already printed today (actioned, not abandoned).
+    today = date.today()
     conn = get_connection()
     try:
         backlog = list_tasks_by_status(conn, 'backlog')
@@ -152,16 +169,16 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
         conn = get_connection()
         try:
             with conn:
-                update_task_status(conn, task.id, "cancelled")
+                update_task_status(conn, task_id, "cancelled")
             dup_task = get_task(conn, dup_id)
         finally:
             conn.close()
 
         dup_title = dup_task.title if dup_task else "existing task"
         kb = InlineKeyboardMarkup([[
-            InlineKeyboardButton("Add as new", callback_data=f"dedup:addnew:{task.id}"),
+            InlineKeyboardButton("Add as new", callback_data=f"dedup:addnew:{task_id}"),
         ]])
-        logger.info(f"Duplicate detected: {task.id!r} ~ {dup_id!r} — new task auto-cancelled")
+        logger.info(f"Duplicate detected: {task_id!r} ~ {dup_id!r} — new task auto-cancelled")
         await update.message.reply_text(
             f"Already in your backlog: *{dup_title}*",
             parse_mode="Markdown",
@@ -173,11 +190,9 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
     conn = get_connection()
     try:
         with conn:
-            update_task_status(conn, task.id, "backlog")
+            update_task_status(conn, task_id, "backlog")
     finally:
         conn.close()
-
-    effective_constraint = inline_constraint if inline_constraint is not None else triage_constraint
 
     mins_str = f" · ~{minutes}m" if minutes is not None else ""
     energy_label = f"E={energy}" if energy is not None else "E=?"
@@ -198,11 +213,74 @@ async def _add_task(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
         constraint_str = ""
 
     url_str = "\n🔗 Link attached" if task_url else ""
-    logger.info(f"Task captured: {task.id} — {clean_title!r} (energy={energy}{mins_str})")
+    logger.info(f"Task captured: {task_id} — {clean_title!r} (energy={energy}{mins_str})")
     await update.message.reply_text(
         f"Got it — *{clean_title}*\n{detail_str}{constraint_str}{url_str}",
         parse_mode="Markdown",
     )
+
+
+async def _print_ondemand(update: Update, text: str) -> None:
+    """Triage + immediately print: identical to adding a task then /task print."""
+    if not text:
+        await update.message.reply_text("What task should I print?")
+        return
+
+    result = await _capture_core(update, text)
+    if result is None:
+        return
+
+    task_id, clean_title, energy, minutes, sched_note, effective_constraint, task_url = result
+
+    from agents.formatter import render_oneoff
+    from agents.printer import check_reachable, print_slip
+    from agents.scorer import score_priority
+
+    today = date.today()
+
+    # Promote to backlog and score priority
+    conn = get_connection()
+    try:
+        with conn:
+            update_task_status(conn, task_id, 'backlog')
+            task = get_task(conn, task_id)
+            update_task_priority(conn, task_id, score_priority(task))
+            task = get_task(conn, task_id)
+    finally:
+        conn.close()
+
+    mins_str = f" · ~{minutes}m" if minutes is not None else ""
+    energy_label = f"E={energy}" if energy is not None else "E=?"
+
+    if not check_reachable():
+        logger.info(f'capture: i: printer unreachable — {task_id!r} left in backlog')
+        await update.message.reply_text(
+            f"Saved: *{clean_title}*\n{energy_label}{mins_str}\nPrinter offline — will come up in tomorrow's batch.",
+            parse_mode="Markdown",
+        )
+        return
+
+    conn = get_connection()
+    try:
+        slip = render_oneoff(task, today)
+        mark_task_printed(conn, task_id, 'morning')
+        conn.commit()
+        ok = print_slip(slip, print_type='morning', task_id=task_id, conn=conn, qr_data=task_url)
+        conn.commit()
+    finally:
+        conn.close()
+
+    logger.info(f'capture: i: task_id={task_id!r} title={clean_title!r} ok={ok}')
+    if ok:
+        await update.message.reply_text(
+            f"Printed: *{clean_title}*\n{energy_label}{mins_str}",
+            parse_mode="Markdown",
+        )
+    else:
+        await update.message.reply_text(
+            f"*{clean_title}* saved — print failed; it'll come up in tomorrow's batch.",
+            parse_mode="Markdown",
+        )
 
 
 def _build_ramble_reply(
@@ -300,38 +378,6 @@ async def _add_ramble(update: Update, text: str) -> None:
     )
     reply = _build_ramble_reply(saved, dropped_items)
     await update.message.reply_text(reply, parse_mode="Markdown")
-
-
-async def _print_ondemand(update: Update, text: str) -> None:
-    if not text:
-        await update.message.reply_text("What task should I print?")
-        return
-
-    from agents.ondemand import print_ondemand
-    from agents.printer import check_reachable
-
-    if not check_reachable():
-        logger.error('capture: on-demand print — printer not reachable')
-        await update.message.reply_text(
-            "Printer not reachable. Task not saved — try again when the printer is connected."
-        )
-        return
-
-    conn = get_connection()
-    try:
-        ok, task = print_ondemand(text, conn)
-        conn.commit()
-    finally:
-        conn.close()
-
-    if ok:
-        logger.info(f"On-demand print: {task.id} — {task.title!r}")
-        await update.message.reply_text(
-            f"🖨 Printed: *{task.title}*",
-            parse_mode="Markdown",
-        )
-    else:
-        await update.message.reply_text("Print failed — task saved but slip did not come out.")
 
 
 async def _print_note(update: Update, text: str) -> None:

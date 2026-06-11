@@ -391,16 +391,14 @@ def run_send(
 
 
 def _run_timeout_with_conn(conn) -> int:
-    """Mark all still-printed tasks done/dropped. Returns count cleared.
+    """Mark all still-printed tasks done. Returns count cleared.
 
-    on_demand tasks → 'dropped' (user ignored them); morning tasks → 'done'.
     Also re-scores all backlog tasks for tomorrow's morning agent.
     """
     tasks = get_printed_today(conn)
     for task in tasks:
         if task.id:
-            final = 'dropped' if task.print_type == 'on_demand' else 'done'
-            update_task_status(conn, task.id, final)
+            update_task_status(conn, task.id, 'done')
 
     backlog = list_tasks_by_status(conn, 'backlog')
     for task in backlog:
