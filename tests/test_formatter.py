@@ -15,7 +15,6 @@ from agents.formatter import (
     render_chain,
     render_habit,
     render_maintenance_block,
-    render_ondemand,
     render_oneoff,
     render_recurring,
     render_shopping,
@@ -682,26 +681,6 @@ class TestRenderRecurring:
 
     def test_label_is_recurring(self):
         assert 'RECURRING' in render_recurring(self._make(), today=TODAY)
-
-
-# ── render_ondemand ───────────────────────────────────────────────────────────
-
-class TestRenderOndemand:
-    def test_valid_slip(self):
-        assert_valid_slip(
-            render_ondemand(Task(title='Read chapter 3', energy_score=1, estimated_minutes=20), today=TODAY)
-        )
-
-    def test_label_is_if_time(self):
-        assert 'IF TIME' in render_ondemand(Task(title='T'), today=TODAY)
-
-    def test_no_checkbox(self):
-        assert '[ ]' not in render_ondemand(Task(title='T'), today=TODAY)
-
-    def test_energy_format(self):
-        slip = render_ondemand(Task(title='T', energy_score=2, estimated_minutes=15), today=TODAY)
-        assert 'E=2' in slip
-        assert '[2/5]' not in slip
 
 
 # ── render_shopping ───────────────────────────────────────────────────────────

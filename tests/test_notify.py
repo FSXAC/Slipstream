@@ -4,7 +4,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from agents.notify import _create_check_printer_task, notify_failure, _CHECK_PRINTER_TITLE
-from agents.ondemand import print_ondemand
 from db.models import Task
 from db.queries import list_tasks_by_status
 
@@ -73,23 +72,3 @@ def test_notify_failure_none_conn_does_not_crash():
     with patch.dict("os.environ", {"TELEGRAM_TOKEN": ""}):
         notify_failure([], 'morning', None)  # should not raise
 
-
-# ── ondemand printer failure triggers notify ──────────────────────────────────
-
-class _FailPrinter:
-    def text(self, s): raise OSError("no ink")
-    def cut(self): pass
-    def close(self): pass
-
-
-def test_ondemand_failure_creates_check_printer_task(db_conn):
-    with (
-        patch("agents.notify.os.getenv", return_value=""),
-        patch("bot.security.ALLOWED_IDS", {42}),
-    ):
-        ok, task = print_ondemand("Test failure", db_conn, _printer=_FailPrinter())
-        db_conn.commit()
-
-    assert not ok
-    tasks = list_tasks_by_status(db_conn, 'backlog')
-    assert any(t.title == _CHECK_PRINTER_TITLE for t in tasks)

@@ -323,18 +323,6 @@ def render_recurring(item: Recurring, today: Optional[date] = None) -> str:
     return _slip('RECURRING', today, body)
 
 
-def render_ondemand(task: Task, today: Optional[date] = None) -> str:
-    if today is None:
-        today = date.today()
-    body: list[str] = []
-    for content in _title_lines(task.title):
-        body.append(content)
-    detail = _detail_line(task.estimated_minutes, task.energy_score)
-    if detail:
-        body.append(detail)
-    return _slip('IF TIME', today, body)
-
-
 def render_note(text: str, today: Optional[date] = None) -> str:
     if today is None:
         today = date.today()
