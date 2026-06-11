@@ -132,6 +132,14 @@ def update_task_title(conn: sqlite3.Connection, task_id: str, title: str) -> Non
     conn.execute("UPDATE tasks SET title = ? WHERE id = ?", (title, task_id))
 
 
+def update_task_time_estimate(
+    conn: sqlite3.Connection, task_id: str, minutes: int
+) -> None:
+    conn.execute(
+        "UPDATE tasks SET estimated_minutes = ? WHERE id = ?", (minutes, task_id)
+    )
+
+
 def update_task_due_date(conn: sqlite3.Connection, task_id: str, due_date: datetime) -> None:
     conn.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (_ts(due_date), task_id))
 
