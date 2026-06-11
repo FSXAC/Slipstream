@@ -3,11 +3,12 @@
 Personal task management via thermal receipt slips. Tasks print at 7am; carry-overs, habit nudges, and stale task reviews close the loop at 9pm. Intelligence lives in a Claude API triage layer, not at input time. All interaction — capture, config, feedback — happens through a Telegram bot.
 
 ```
-Phase 1 — Foundation            SQLite + printer working, static morning batch  ✅
-Phase 2 — Telegram Bot          Capture, carry-over, and config via bot          ✅
-Phase 3 — Intelligence          Triage agent, decomposition, constraint lookup   ✅
-Phase 4 — Habits & Stacks       Quota tracking, habit stacking, pace nudges      ✅
-Phase 5 — Task Lifecycle Mgmt   Priority escalation/deferral via /task command   ✅
+Phase 1 — Foundation            SQLite + printer working, static morning batch        ✅
+Phase 2 — Telegram Bot          Capture, carry-over, and config via bot               ✅
+Phase 3 — Intelligence          Triage agent, decomposition, constraint lookup        ✅
+Phase 4 — Habits & Stacks       Quota tracking, habit stacking, pace nudges           ✅
+Phase 5 — Task Lifecycle Mgmt   Priority escalation/deferral via /task command        ✅
+Phase 6 — Habit Stages          Developing/maintaining stages, auto-promotion         ✅
 ```
 
 ---
@@ -19,7 +20,8 @@ Each morning at 7am, Slipstream assembles a batch of up to 8 slips from:
 1. **Habit chains** — stacked habits that print as a single combined slip
 2. **Standalone habits** — habits due today that aren't part of a chain
 3. **Recurring tasks** — maintenance items approaching their due date
-4. **One-off tasks** — backlog tasks ranked by priority, filling remaining energy budget
+4. **Due-today / overdue tasks** — always printed, exempt from energy budget
+5. **One-off tasks** — backlog tasks ranked by priority, filling remaining energy budget
 
 The batch is printed to a Rongta RP820 thermal receipt printer. You peel off the slips, stick them on the fridge, and work through them. Completed slips get thrown away — no "mark as done" step needed.
 
@@ -35,7 +37,7 @@ At 9pm, the bot sends a carry-over keyboard for any tasks you printed but didn't
 | macOS | launchd scheduling; other platforms need a cron equivalent |
 | [Homebrew](https://brew.sh) | For libusb (USB printer backend) |
 | libusb | `brew install libusb` — required by pyusb for USB printing |
-| Rongta RP820 printer | 80mm paper, currently USB (Ethernet deferred until switch available) |
+| Rongta RP820 printer | 80mm paper, Ethernet at 192.168.1.87:9100 |
 | Telegram bot token | From @BotFather |
 | Anthropic API key | For triage, decomposition, and NL config parsing |
 
@@ -184,7 +186,7 @@ Send any message to the bot to add a task. Special prefixes:
 |---|---|
 | _(plain text)_ | Task added to backlog; Claude triages it (energy 1–5, due date, constraint) |
 | `buy: oat milk` | Adds to shopping list (not the task backlog) |
-| `i: model kit session` | Impulse-prints an `〔IF TIME〕` slip immediately; dropped if ignored at 10pm |
+| `i: model kit session` | Triages via Haiku and immediately prints as a normal task slip; appears in evening check-in, can be carried over |
 | `breakdown: clean apartment` | Decomposes into subtasks via Claude (Sonnet); parent cancelled |
 | `ramble: [brain dump]` | Extracts all actionable items from a stream-of-consciousness; grades each on the Eisenhower matrix — Q1/Q2 → backlog, Q3/Q4 → dropped |
 
@@ -208,10 +210,11 @@ Constrained tasks are automatically deferred on incompatible days.
 
 The morning agent builds each day's batch under two constraints:
 
-- **Energy budget:** 14 pts/day (`DAILY_ENERGY_BUDGET`). Each task has an `energy_score` 1–5 (assigned by Claude Haiku at capture time; NULL treated as 3).
+- **Energy budget:** 20 pts/day (`DAILY_ENERGY_BUDGET`). Each task has an `energy_score` 1–5 (assigned by Claude Haiku at capture time; NULL treated as 3).
 - **Hard cap:** 8 slips maximum (`MAX_SLIPS`).
 
 Additional rules:
+- Due-today and overdue tasks are always included regardless of budget
 - Always include at least one task with `energy_score ≤ 2` (an "anchor" — something easy to start with)
 - At most 2 tasks with `energy_score = 5` per batch
 - Business-hours tasks are suppressed on weekends
@@ -219,10 +222,9 @@ Additional rules:
 If high-priority tasks couldn't fit (priority score ≥ 5.0, or `urgent:` prefix), the bot sends an overflow notification listing what got left out.
 
 **Priority scoring** (`agents/scorer.py`) accounts for:
-- Days until due date
-- Carryover count (tasks carried over 3 times get a significant boost)
-- `urgent:` prefix (score ≥ 10.0)
-- Business-hours constraints on weekdays
+- Days until due date (+7.0 today/overdue, +5.0 tomorrow, +3.0 ≤3d, +1.5 ≤7d, +0.5 ≤14d)
+- Carryover count (+1.0 per carry-over)
+- `urgent:` prefix (+10.0)
 
 ---
 
@@ -268,12 +270,7 @@ Call immunologist re: referral
                                ~15min  E=2  !
 ```
 
-```
--- IF TIME -------------------------- 2026-06-08
-Model kit session
-```
-
-Slip types: `TASK`, `CARRY(N)`, `SUBTASK`, `HABIT`, `CHAIN`, `RECURRING`, `IF TIME`, `SHOPPING`, `NOTE`.
+Slip types: `TASK`, `CARRY(N)`, `SUBTASK`, `HABIT`, `CHAIN`, `MAINTAIN`, `RECURRING`, `SHOPPING`, `NOTE`.
 Each is a `render_*` function in `agents/formatter.py`.
 
 ---
@@ -290,7 +287,7 @@ pytest tests/ -q
 pytest tests/ --hardware -v
 ```
 
-422 tests covering DB, formatter, printer, triage, dedup, scoring, habits, stacks, recurring, morning agent, evening agent, carry-over, shopping, and security.
+561 tests covering DB, formatter, printer, triage, dedup, scoring, habits, stacks, recurring, morning agent, evening agent, carry-over, shopping, and security.
 
 ---
 

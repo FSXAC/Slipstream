@@ -93,7 +93,6 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
   - [x] Habit chain slip (`[+]` continuation markers for chained habits)
   - [x] Recurring maintenance slip (with due date and `[!]` high-priority indicator)
   - [x] Shopping list slip (consolidated multi-item, `[ ]` checkboxes)
-  - [x] On-demand `IF TIME` slip
 - [x] Enforce 80mm width (42-char line limit)
 - [x] Dashed rule headers (`-- LABEL ---- YYYY-MM-DD`); no box-drawing borders
 - [x] Energy shown as `E=N` (3 chars); time and energy right-floated together
@@ -105,7 +104,7 @@ Run with: `source .venv/bin/activate && python web/app.py` — serves at `http:/
 - [x] Width invariant: header exactly 42 cols, all body lines ≤ 42 cols
 - [x] Emoji `prints_as` fields hold width invariant
 - [x] Title wrap and truncation at boundary lengths
-- [x] All 8 slip variants rendered and checked
+- [x] All 7 slip variants rendered and checked
 
 ### 1.5 Print Agent ✅ Complete
 - [x] Write `agents/printer.py` — `Network(192.168.1.87, 9100)` via `python-escpos`; `PRINTER_CONNECTION` flag supports USB fallback
@@ -236,17 +235,15 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [x] Confirm shopping items do not appear in morning task batch
 - [x] Purchase confirmation marks items correctly (unit tests)
 
-### 2.7 On-Demand Print
-- [x] Write `agents/ondemand.py` — prints a single `IF TIME` slip immediately on request
-- [x] Bot command: "i: [task]" prefix triggers on-demand impulse print
-- [x] Task written to DB with `print_type = 'on_demand'`
-- [x] On-demand tasks → `dropped` if ignored at evening carry-over / 10pm timeout
+### 2.7 Immediate Print (`i:` prefix)
+- [x] `i: [task]` prefix: runs full Haiku triage (title, energy, due date, constraints, URL), promotes to backlog, immediately prints as a normal task slip
+- [x] `print_type = 'morning'` — behaves identically to a morning-batch task at evening check-in (carry over or done, not dropped)
+- [x] Printer offline → task left in backlog; will surface in tomorrow's morning batch
+- [x] Shared `_capture_core` helper extracted in `capture.py` so `i:` and plain-text capture share the triage path
 
 **Tests:**
-- [x] "print: model kit session" → IF TIME slip prints (manual)
-- [x] Task appears in DB as printed/on_demand after call (unit tests)
-- [x] On-demand task appears in evening carry-over buttons (manual)
-- [x] Ignoring at 10pm sets outcome to `dropped` (unit tests)
+- [x] Task lands as `print_type='morning'`, resolves to `done` not `dropped` on All Done (unit tests)
+- [x] Evening carry-over and 10pm timeout treat `i:` tasks same as morning tasks (unit tests)
 
 ### 2.8 Printer Failure Fallback
 - [x] Wrap all print jobs in try/catch (agents/printer.py)
@@ -261,10 +258,10 @@ Replace hardcoded task list with live SQLite data. Add the evening loop.
 - [ ] Reconnect printer — confirm next morning run succeeds (manual)
 
 ### Phase 2 Smoke Test
-> Add tasks throughout the day via Telegram and Siri. They print next morning.
-> Trigger an on-demand print mid-afternoon — IF TIME slip prints immediately.
-> Evening message arrives at 9pm with inline buttons including on-demand tasks.
-> Printer failure (USB unplug) sends Telegram fallback without crashing.
+> Add tasks throughout the day via Telegram. They print next morning.
+> Send "i: pick up groceries" mid-afternoon — triaged and prints immediately as a normal slip; appears in the 9pm carry-over keyboard.
+> Evening message arrives at 9pm with inline buttons. All printed tasks (including immediate-prints) resolve to done or carry-over.
+> Printer failure sends Telegram fallback without crashing.
 
 ---
 
@@ -440,7 +437,8 @@ Telegram message
 | `urgent:` prefix at capture | +10.0 (permanent until rescored) |
 | `/task urgent` | sets to 10.0 |
 | `/task boost` | +3.0 |
-| Due ≤1d | +5.0 |
+| Due today / overdue | +7.0 (force-printed regardless of budget) |
+| Due tomorrow | +5.0 |
 | Due ≤3d | +3.0 |
 | Due ≤7d | +1.5 |
 | Due ≤14d | +0.5 |
@@ -643,7 +641,7 @@ Replaced the plain-text pace nudge with an interactive inline keyboard that matc
 - [ ] `.env` holds all secrets and environment-specific values
 - [x] `config/settings.py` holds non-secret tunables:
   - `MORNING_HOUR = 7`, `EVENING_HOUR = 21`
-  - `DAILY_ENERGY_BUDGET = 14`, `MAX_SLIPS = 8`
+  - `DAILY_ENERGY_BUDGET = 20`, `MAX_SLIPS = 8`
   - `CALENDAR_BUDGET_REDUCTION = 4`
   - `STALE_TASK_DAYS = 14`, `MAX_STACK_LENGTH = 3`
   - `DEFAULT_ENERGY_SCORE = 3`, `DEFAULT_HABIT_ENERGY = 3`
@@ -678,7 +676,6 @@ Replaced the plain-text pace nudge with an interactive inline keyboard that matc
 │   ├── morning.py                # 7am agent: chain + stage-aware habit assembly
 │   ├── evening.py                # 9pm carry-over, habit check-in, pace nudge, promotions
 │   ├── rescore.py                # 3am nightly rescore + daily_stats energy tracking
-│   ├── ondemand.py               # immediate IF TIME slip
 │   ├── printer_diag.py           # /diag — connection check, paper status, print history
 │   └── backfill_habit_energy.py  # one-shot: score energy for all existing habits
 │

@@ -59,7 +59,6 @@ The venv is at `.venv/` — activate with `source .venv/bin/activate` before run
 │   ├── morning_static.py         # Phase 1 static batch (kept for reference)
 │   ├── rescore.py                # 3am nightly rescore + daily_stats energy tracking
 │   ├── evening.py                # 9pm: carry-over keyboard, habit check-in, pace nudge, promotions
-│   ├── ondemand.py               # immediate IF TIME slip
 │   ├── digest.py                 # Sunday weekly digest
 │   ├── notify.py                 # Telegram fallback when printer unreachable
 │   ├── reprint_habits.py         # one-shot: reprint today's habit slips
@@ -150,23 +149,24 @@ python agents/backfill_habit_energy.py
 ### Slip formatting
 - **42-char line limit** at standard thermal font (80mm roll)
 - All slip variants are defined in `agents/formatter.py` — never format slip text inline elsewhere
-- Slip variants: one-off task, carried-over task, decomposed subtask, habit (developing/maintaining), habit chain, MAINTAIN block, recurring, on-demand IF TIME, shopping list, note
+- Slip variants: one-off task, carried-over task, decomposed subtask, habit (developing/maintaining), habit chain, MAINTAIN block, recurring, shopping list, note
 - `_wrap_lines` for notes (unlimited lines); `_title_lines` for task titles (2-line cap)
 - Emojis in slip text must be tested on physical hardware — not all render correctly
 
 ### Task lifecycle
-Tasks move through statuses: `inbox → backlog → printed → done / cancelled`. The morning agent changes `backlog` to `printed`; the evening agent resolves `printed` to `done` or back to `backlog` (carry-over). On-demand tasks go directly to `printed` and default to `dropped` (not `done`) if ignored at evening carry-over.
+Tasks move through statuses: `inbox → backlog → printed → done / cancelled`. The morning agent changes `backlog` to `printed`; the evening agent resolves `printed` to `done` or back to `backlog` (carry-over). `i:` tasks are triaged and immediately printed (`print_type='morning'`) — they behave exactly like morning tasks at evening check-in.
 
 ### Morning agent assembly order
 1. Build habit chains first — stacks with ≥1 developing habit → full chain slip; all-maintaining stacks → maintenance block
 2. Standalone developing habits → full habit slip each
 3. All maintaining habits + all-maintaining stacks → one shared `MAINTAIN` block (energy = 1)
 4. Surface high-priority recurring items in advance window
-5. Fill remaining slots with scored one-off tasks until energy budget is spent
-6. Check calendar load via iMCP — busy days reduce budget by up to 4 pts
-7. **Energy budget: 14 pts/day** (`DAILY_ENERGY_BUDGET`); **hard cap: 8 slips** (`MAX_SLIPS`)
-8. Always include ≥1 task with `energy_score` ≤ 2; never >2 tasks with `energy_score` = 5
-9. Tasks with NULL `energy_score` treated as 3; habits use `energy_score + 1 if developing` (clamped to 5)
+5. **Due-today / overdue tasks** — force-inserted at habit priority, exempt from budget; always print regardless of remaining energy
+6. Fill remaining slots with scored one-off tasks until energy budget is spent
+7. Check calendar load via iMCP — busy days reduce budget by up to 4 pts
+8. **Energy budget: 20 pts/day** (`DAILY_ENERGY_BUDGET`); **hard cap: 8 slips** (`MAX_SLIPS`)
+9. Always include ≥1 task with `energy_score` ≤ 2; never >2 tasks with `energy_score` = 5
+10. Tasks with NULL `energy_score` treated as 3; habits use `energy_score + 1 if developing` (clamped to 5)
 
 ### Triage agent
 A Python module (`agents/triage.py`) called inline by the bot handler — not a separate process. Subtasks and model selection:
@@ -175,7 +175,7 @@ A Python module (`agents/triage.py`) called inline by the bot handler — not a 
 - **Decomposition** (Sonnet): breaks tasks into subtasks linked by `parent_id`. `breakdown:` prefix only.
 - **Deduplication** (Haiku): semantic similarity check against existing backlog
 
-Capture prefixes: plain text → task, `buy:` → shopping list, `i:` → impulse IF TIME print, `breakdown:` → decompose, `ramble:` → brain-dump extraction.
+Capture prefixes: plain text → task, `buy:` → shopping list, `i:` → triage + immediate print as morning task (no dedup, `print_type='morning'`), `breakdown:` → decompose, `ramble:` → brain-dump extraction.
 Constraint tags (appended to any task title): `[biz]`, `[biz: hours]`, `[weekend]`, `[weekday]`, `[hours: ...]` — parsed without an API call.
 
 ### Habit stages
@@ -210,7 +210,7 @@ Tables: `tasks`, `habits`, `habit_completions`, `habit_stacks`, `recurring`, `pr
 
 Key fields:
 - `tasks.status`: `inbox | backlog | printed | done | cancelled`
-- `tasks.print_type`: `morning | on_demand`
+- `tasks.print_type`: `morning` (all printed tasks; `on_demand` is a legacy value no longer written)
 - `tasks.constraints`: JSON blob — `{"type": "business_hours", "note": "Mon–Fri 9am–5pm"}`
 - `tasks.energy_score`: `INTEGER 1–5`, set by triage (Haiku); NULL treated as 3
 - `tasks.estimated_minutes`: `INTEGER`, triage estimate; informational only
@@ -227,7 +227,7 @@ Key fields:
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `DAILY_ENERGY_BUDGET` | 14 | Total energy pts available per morning |
+| `DAILY_ENERGY_BUDGET` | 20 | Total energy pts available per morning |
 | `MAX_SLIPS` | 8 | Hard cap on slip count |
 | `DEFAULT_ENERGY_SCORE` | 3 | Assumed score for tasks with NULL energy_score |
 | `DEFAULT_HABIT_ENERGY` | 3 | Fallback when habit energy scoring fails |
