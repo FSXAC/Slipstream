@@ -70,9 +70,23 @@ async def _capture_core(
         conn.close()
 
     today = date.today()
-    clean_title, energy, minutes, due_date, sched_note, triage_constraint = await asyncio.to_thread(
-        triage_task, after_tag, today
+    clean_title, energy, minutes, due_date, sched_note, triage_constraint, is_appointment = (
+        await asyncio.to_thread(triage_task, after_tag, today)
     )
+
+    if is_appointment:
+        conn = get_connection()
+        try:
+            with conn:
+                update_task_status(conn, task.id, "cancelled")
+        finally:
+            conn.close()
+        date_hint = f" on {sched_note}" if sched_note else (f" on {due_date}" if due_date else "")
+        await update.message.reply_text(
+            f"That sounds like a calendar event{date_hint} — add it to your calendar directly. "
+            "I only track actionable tasks.",
+        )
+        return None
 
     effective_constraint = inline_constraint if inline_constraint is not None else triage_constraint
 
