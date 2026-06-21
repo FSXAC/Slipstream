@@ -5,7 +5,9 @@ Assembly order:
   2. Standalone habits not covered by a chain
   3. High-priority recurring items inside their advance window
   4. Due-today / overdue tasks — force-inserted, budget exception allowed
-  5. One-off backlog tasks (greedy by priority, under remaining budget)
+  4b. Carry-overs — one disposable summary slip; escalated ones (carryover_count
+      >= CARRYOVER_ESCALATE_THRESHOLD) print as full slips instead
+  5. Fresh (never-carried) one-off backlog tasks (greedy by priority, under budget)
 
 Energy budget: DAILY_ENERGY_BUDGET pts; hard cap: MAX_SLIPS slips.
 Task selection rules:
@@ -35,11 +37,21 @@ load_dotenv()
 
 from loguru import logger
 
-from agents.formatter import render_chain, render_habit, render_maintenance_block, render_oneoff, render_recurring, render_subtask
+from agents.formatter import (
+    render_carryover,
+    render_carryover_summary,
+    render_chain,
+    render_habit,
+    render_maintenance_block,
+    render_oneoff,
+    render_recurring,
+    render_subtask,
+)
 from agents.habit_tracker import get_progress, should_print_today
 from agents.printer import check_reachable, print_batch
 from config.log_setup import setup
 from config.settings import (
+    CARRYOVER_ESCALATE_THRESHOLD,
     DAILY_ENERGY_BUDGET,
     DB_PATH,
     DEFAULT_ENERGY_SCORE,
@@ -345,14 +357,39 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
             + ', '.join(f'{t.title!r}' for t in due_today)
         )
 
-    # 5. Normal tasks — remaining budget, excluding already force-inserted tasks
+    # 4b. Carry-overs (printed before, sent back to backlog), excluding due/overdue.
+    #     Yesterday's physical slip still exists, so don't reprint each as a full
+    #     slip — collect them onto one disposable summary slip. Chronically-avoided
+    #     carry-overs (carryover_count >= threshold) escalate back to a full slip.
+    non_due = [t for t in backlog if t.id not in due_today_ids]
+    carryover = [t for t in non_due if t.carryover_count > 0]
+    fresh = [t for t in non_due if t.carryover_count == 0]
+    escalated = [t for t in carryover if t.carryover_count >= CARRYOVER_ESCALATE_THRESHOLD]
+    summary_tasks = [t for t in carryover if t.carryover_count < CARRYOVER_ESCALATE_THRESHOLD]
+    escalated_slips = [(render_carryover(t, _today), t.id, _eff_energy(t)) for t in escalated]
+    if escalated:
+        logger.info(
+            f'morning: {len(escalated)} escalated carry-over(s) force-inserted as full slips — '
+            + ', '.join(f'{t.title!r}' for t in escalated)
+        )
+
+    # 5. Normal tasks — remaining budget, fresh (never-carried) backlog only.
+    #    Due-today and escalated carry-overs are force-inserted (budget exempt).
     remaining_budget = max(0, DAILY_ENERGY_BUDGET - pre_energy)
-    remaining_slots = max(0, MAX_SLIPS - pre_count - len(urgent_slips))
-    backlog_normal = [t for t in backlog if t.id not in due_today_ids]
-    task_batch = select_batch(backlog_normal, budget=remaining_budget, max_slips=remaining_slots)
+    remaining_slots = max(0, MAX_SLIPS - pre_count - len(urgent_slips) - len(escalated_slips))
+    task_batch = select_batch(fresh, budget=remaining_budget, max_slips=remaining_slots)
     task_slips = [(_render_task_slip(t, conn, _today), t.id, _eff_energy(t)) for t in task_batch]
 
-    all_slips = pre_allocated + urgent_slips + task_slips
+    # 5b. Carry-over summary slip — one disposable slip, exempt from budget/cap.
+    summary_slips: list[tuple] = []
+    if summary_tasks:
+        summary_slips = [(render_carryover_summary(summary_tasks, _today), None, 0)]
+        logger.info(
+            f'morning: carry-over summary — {len(summary_tasks)} task(s): '
+            + ', '.join(f'{t.title!r}' for t in summary_tasks)
+        )
+
+    all_slips = pre_allocated + urgent_slips + escalated_slips + task_slips + summary_slips
     if not all_slips:
         logger.info('morning: budget exhausted by habits/recurring — no task slots')
         return True
@@ -362,7 +399,8 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
         f'morning: {len(all_slips)} slip(s) — '
         f'{len(chain_slips)} chain(s), {len(habit_slips)} habit(s), '
         f'{len(recurring_slips)} recurring, {len(maintenance_slips)} maintain, '
-        f'{len(urgent_slips)} urgent, {len(task_slips)} task(s) — {total_energy} energy pts'
+        f'{len(urgent_slips)} urgent, {len(escalated_slips)} escalated, '
+        f'{len(task_slips)} task(s), {len(summary_slips)} summary — {total_energy} energy pts'
     )
 
     # 6. Print
@@ -371,7 +409,9 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     full_qr = (
         [None] * len(pre_allocated)
         + [t.url for t in due_today]
+        + [t.url for t in escalated]
         + [t.url for t in task_batch]
+        + [None] * len(summary_slips)
     )
 
     ok = print_batch(
@@ -385,13 +425,19 @@ def _run_with_conn(conn, *, _printer=None, today: date | None = None) -> bool:
     if not ok:
         return False
 
-    # 7. Mark tasks printed
-    for t in due_today + task_batch:
+    # 7. Mark tasks printed — including summary-slip tasks, so they stay in the
+    #    evening check-in keyboard (driven by get_printed_today).
+    for t in due_today + escalated + task_batch + summary_tasks:
         if t.id:
             mark_task_printed(conn, t.id, 'morning')
 
-    # 8. Overflow notification (due-today tasks are in printed_ids so they won't overflow)
-    printed_ids = due_today_ids | {t.id for t in task_batch if t.id}
+    # 8. Overflow notification (printed tasks won't overflow)
+    printed_ids = (
+        due_today_ids
+        | {t.id for t in escalated if t.id}
+        | {t.id for t in task_batch if t.id}
+        | {t.id for t in summary_tasks if t.id}
+    )
     overflow = _overflow_tasks(backlog, printed_ids)
     if overflow:
         logger.info(f'morning: {len(overflow)} overflow task(s) — notifying')

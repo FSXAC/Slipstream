@@ -45,7 +45,8 @@ def test_version_replies_with_bot_version():
     with patch("bot.security.ALLOWED_IDS", {42}):
         asyncio.run(version(update, context))
 
-    message.reply_text.assert_awaited_once_with("Slipstream bot version 0.13")
+    from config.settings import BOT_VERSION
+    message.reply_text.assert_awaited_once_with(f"Slipstream bot version {BOT_VERSION}")
 
 
 # ── _format_task_list ─────────────────────────────────────────────────────────

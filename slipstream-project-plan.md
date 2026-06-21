@@ -562,6 +562,37 @@ Habit science says build one habit at a time. This phase adds a two-stage model:
 
 ---
 
+## Phase 7 — Carry-over Summary Slip ✅ Complete
+**Goal: stop reprinting unfinished tasks as full slips — yesterday's paper still exists.**
+
+Carried-over tasks were being reprinted each morning as full TASK slips (e.g. "do laundry"
+again and again), wasting paper. Since the previous slip is still physically on the desk, a
+carry-over now appears only as one line on a single disposable **CARRY-OVER summary slip**.
+The summary is designed to extend later with calendar / weather / reminders / birthdays via iMCP.
+
+- [x] `config/settings.py` — `CARRYOVER_ESCALATE_THRESHOLD = 3`
+- [x] `agents/formatter.py` — `render_carryover_summary(tasks, today)`: one disposable slip,
+      one line per carry-over (`[<] title  (n)`), holds the 42-char invariant
+- [x] `agents/morning.py` — split backlog into carry-over (`carryover_count > 0`) vs fresh:
+  - Non-due, non-escalated carry-overs → one CARRY-OVER summary slip, printed last,
+    exempt from energy budget and `MAX_SLIPS`
+  - Fresh (never-carried) tasks alone feed `select_batch` — full budget freed for new work
+  - Escalated carry-overs (`carryover_count >= CARRYOVER_ESCALATE_THRESHOLD`) → full
+    `render_carryover` slip again (chronically-avoided tasks regain prominence)
+  - Due-today / overdue carry-overs keep their existing prominent full slip (not double-listed)
+- [x] Summary-slip tasks are still `mark_task_printed`'d so they remain in the evening
+      check-in keyboard (driven by `get_printed_today`); ignored ones auto-complete at 10pm
+- [x] `test_morning.py` — carry-over on summary not full slip; marked printed for evening;
+      excluded from fresh budget; escalation; summary-only batch; due carry-over full slip
+- [x] `test_formatter.py` — `render_carryover_summary` header, listing, count, width invariant
+
+### Phase 7 Smoke Test
+> Carry "do laundry" over at evening. Next morning: it appears once on a CARRY-OVER summary
+> slip (not a full slip), the freed budget surfaces a new task, and it still shows in the 9pm
+> check-in. After 3 carryovers it escalates back to a full slip.
+
+---
+
 ## Phase 3.5 — Accuracy Fixes ✅ Complete
 
 ### 3.5.1 NL Constraint Extraction ✅

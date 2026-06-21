@@ -413,3 +413,116 @@ def test_run_with_conn_due_today_not_in_overflow(db_conn):
     # Either no overflow notification, or due-today task not in it
     for call_tasks in overflow_seen:
         assert not any(t.title == 'Must do today' for t in call_tasks)
+
+
+# ── carry-over summary slip ───────────────────────────────────────────────────
+
+from config.settings import CARRYOVER_ESCALATE_THRESHOLD
+from db.queries import get_printed_today, get_task
+
+
+def test_carryover_goes_on_summary_not_full_slip(db_conn):
+    """A carried-over task is listed on a CARRY-OVER summary slip, not reprinted full."""
+    t = Task(title='Do laundry', energy_score=2, status='backlog', carryover_count=1)
+    create_task(db_conn, t)
+    db_conn.commit()
+
+    p = DummyPrinter()
+    ok = _run_with_conn(db_conn, _printer=p, today=MONDAY)
+    assert ok is True
+
+    out = '\n'.join(p.texts)
+    assert 'CARRY-OVER' in out
+    assert 'Do laundry' in out
+    # Not reprinted as its own full TASK slip
+    assert not any(slip.startswith('-- TASK') and 'Do laundry' in slip for slip in p.texts)
+
+
+def test_carryover_marked_printed_for_evening_keyboard(db_conn):
+    """Summary-slip tasks must still be marked printed so evening check-in sees them."""
+    t = Task(title='Do laundry', energy_score=2, status='backlog', carryover_count=1)
+    create_task(db_conn, t)
+    db_conn.commit()
+
+    _run_with_conn(db_conn, _printer=DummyPrinter(), today=MONDAY)
+
+    printed = get_printed_today(db_conn)
+    assert any(x.title == 'Do laundry' for x in printed)
+
+
+def test_carryover_excluded_from_budget(db_conn):
+    """Carry-overs on the summary don't consume the energy budget meant for fresh tasks."""
+    # One carry-over plus enough fresh E=3 tasks to fill the whole budget.
+    create_task(db_conn, Task(title='carried', energy_score=5, status='backlog', carryover_count=1))
+    for i in range(10):
+        create_task(db_conn, Task(title=f'fresh {i}', energy_score=3, status='backlog'))
+    db_conn.commit()
+
+    p = DummyPrinter()
+    _run_with_conn(db_conn, _printer=p, today=MONDAY)
+
+    printed = get_printed_today(db_conn)
+    fresh_printed = [t for t in printed if t.title.startswith('fresh')]
+    fresh_energy = sum(_eff_energy(t) for t in fresh_printed)
+    # Fresh selection uses the full budget; the carry-over's E=5 didn't eat into it.
+    # If it had, only 20-5=15 pts would remain → at most 5 fresh tasks (15 pts).
+    assert fresh_energy <= DAILY_ENERGY_BUDGET
+    assert fresh_energy > DAILY_ENERGY_BUDGET - 5
+    # And the carry-over itself was still printed (on the summary slip).
+    assert any(t.title == 'carried' for t in printed)
+
+
+def test_escalated_carryover_gets_full_slip(db_conn):
+    """A carry-over at/over the escalation threshold prints a full CARRY slip, not summary."""
+    t = Task(
+        title='Avoided task',
+        energy_score=2,
+        status='backlog',
+        carryover_count=CARRYOVER_ESCALATE_THRESHOLD,
+    )
+    create_task(db_conn, t)
+    db_conn.commit()
+
+    p = DummyPrinter()
+    _run_with_conn(db_conn, _printer=p, today=MONDAY)
+
+    # render_carryover labels the slip 'CARRY(n)' and uses the '[<]' marker.
+    assert any('CARRY(' in slip and 'Avoided task' in slip for slip in p.texts)
+    # Not on a CARRY-OVER summary slip
+    assert not any(slip.startswith('-- CARRY-OVER') for slip in p.texts)
+
+
+def test_summary_only_batch_prints(db_conn):
+    """A batch with only carry-overs (no fresh tasks/habits) still prints the summary."""
+    create_task(db_conn, Task(title='Lingering A', status='backlog', carryover_count=1))
+    create_task(db_conn, Task(title='Lingering B', status='backlog', carryover_count=2))
+    db_conn.commit()
+
+    p = DummyPrinter()
+    ok = _run_with_conn(db_conn, _printer=p, today=MONDAY)
+    assert ok is True
+
+    out = '\n'.join(p.texts)
+    assert 'CARRY-OVER' in out
+    assert 'Lingering A' in out and 'Lingering B' in out
+
+
+def test_due_carryover_full_slip_not_summary(db_conn):
+    """A due/overdue carry-over keeps its prominent full slip and is not double-listed."""
+    from datetime import datetime
+    t = Task(
+        title='Overdue carry',
+        energy_score=2,
+        status='backlog',
+        carryover_count=1,
+        due_date=datetime.combine(MONDAY, datetime.min.time()),
+    )
+    create_task(db_conn, t)
+    db_conn.commit()
+
+    p = DummyPrinter()
+    _run_with_conn(db_conn, _printer=p, today=MONDAY)
+
+    # Printed as a full TASK slip (due-today path), not on the summary.
+    assert any(slip.startswith('-- TASK') and 'Overdue carry' in slip for slip in p.texts)
+    assert not any(slip.startswith('-- CARRY-OVER') for slip in p.texts)

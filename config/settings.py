@@ -13,6 +13,8 @@ DEFAULT_ENERGY_SCORE = 3       # assumed score for tasks with NULL energy_score
 
 # Task lifecycle
 STALE_TASK_DAYS = 14
+CARRYOVER_ESCALATE_THRESHOLD = 3  # carry-overs print as a compact summary slip until
+                                  # carryover_count reaches this, then a full slip again
 
 # Habit stacks
 MAX_STACK_LENGTH = 3
@@ -27,7 +29,7 @@ HABIT_PROMOTION_THRESHOLD = 8  # consecutive quota-met windows to auto-promote
 OVERFLOW_PRIORITY_THRESHOLD = 5.0  # notify if unprinted task has priority >= this
 
 # Recurring
-MAX_RECURRING_ADVANCE_DAYS = 14    # surface recurring items this many days before due
+MAX_RECURRING_ADVANCE_DAYS = 7     # surface recurring items this many days before due
 
 # Printer
 PRINTER_CONNECTION = "network"  # "usb" or "network" — swap when Ethernet available
@@ -41,4 +43,4 @@ SLIP_WIDTH = 42        # characters at 80mm thermal font
 DB_PATH = Path(__file__).parent.parent / "slipstream.db"
 
 # App version
-BOT_VERSION = "0.13"
+BOT_VERSION = "0.15"

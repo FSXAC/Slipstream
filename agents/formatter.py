@@ -212,6 +212,25 @@ def render_carryover(task: Task, today: Optional[date] = None) -> str:
     return _slip(label, today, body)
 
 
+def render_carryover_summary(tasks: list[Task], today: Optional[date] = None) -> str:
+    """One disposable slip listing all carried-over tasks (compact reminder).
+
+    The physical slips from previous days still exist, so this stands in for
+    reprinting each task as a full slip. One line per task: '[<] title  (n)'
+    where n is carryover_count + 1, matching the CARRY(n) label convention
+    used by render_carryover.
+    """
+    if today is None:
+        today = date.today()
+    body: list[str] = []
+    for task in tasks:
+        marker = f'({task.carryover_count + 1})'
+        avail = SLIP_WIDTH - _display_width('[<] ') - _display_width(marker) - 1
+        line = _spread('[<] ' + _truncate(task.title, avail), marker)
+        body.append(line)
+    return _slip('CARRY-OVER', today, body)
+
+
 def render_subtask(task: Task, parent_title: str, today: Optional[date] = None) -> str:
     if today is None:
         today = date.today()

@@ -12,6 +12,7 @@ from agents.formatter import (
     _title_lines,
     _truncate,
     render_carryover,
+    render_carryover_summary,
     render_chain,
     render_habit,
     render_maintenance_block,
@@ -352,6 +353,40 @@ class TestRenderCarryover:
         )
         detail_line = [ln for ln in slip.split('\n') if '~' in ln][0]
         assert detail_line.endswith('E=2')
+
+
+# ── render_carryover_summary ──────────────────────────────────────────────────
+
+class TestRenderCarryoverSummary:
+    def test_valid_slip(self):
+        tasks = [Task(title='Do laundry', carryover_count=1), Task(title='Email Bob', carryover_count=2)]
+        assert_valid_slip(render_carryover_summary(tasks, today=TODAY))
+
+    def test_header_is_carryover(self):
+        slip = render_carryover_summary([Task(title='X', carryover_count=1)], today=TODAY)
+        assert slip.startswith('-- CARRY-OVER')
+
+    def test_lists_all_tasks(self):
+        tasks = [Task(title='Alpha', carryover_count=1), Task(title='Beta', carryover_count=1)]
+        slip = render_carryover_summary(tasks, today=TODAY)
+        assert 'Alpha' in slip and 'Beta' in slip
+
+    def test_one_line_per_task(self):
+        tasks = [Task(title=f'task {i}', carryover_count=1) for i in range(5)]
+        slip = render_carryover_summary(tasks, today=TODAY)
+        # header + one body line per task
+        assert len(slip.split('\n')) == 1 + len(tasks)
+
+    def test_shows_carry_count(self):
+        slip = render_carryover_summary([Task(title='X', carryover_count=2)], today=TODAY)
+        assert '(3)' in slip
+
+    def test_long_title_truncated_within_width(self):
+        slip = render_carryover_summary(
+            [Task(title='A very long task title that will not fit on one line at all', carryover_count=1)],
+            today=TODAY,
+        )
+        assert_valid_slip(slip)
 
 
 # ── render_subtask ────────────────────────────────────────────────────────────

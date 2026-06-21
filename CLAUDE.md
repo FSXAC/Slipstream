@@ -235,6 +235,7 @@ Key fields:
 | `HABIT_MAX_DEVELOPING` | 3 | Max habits in developing stage at once |
 | `HABIT_PROMOTION_THRESHOLD` | 8 | Consecutive quota-met windows to auto-promote |
 | `STALE_TASK_DAYS` | 14 | Days before a backlog task surfaces for review |
+| `CARRYOVER_ESCALATE_THRESHOLD` | 3 | Carry-overs list on a summary slip until this many carryovers, then print a full slip again |
 | `PRINTER_CONNECTION` | `"network"` | `"usb"` or `"network"` |
 | `PRINTER_IP` | `"192.168.1.87"` | Rongta RP820 static IP |
 | `PRINTER_PORT` | 9100 | ESC/POS TCP port |
